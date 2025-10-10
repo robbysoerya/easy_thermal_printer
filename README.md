@@ -1,39 +1,46 @@
-<!--
-This README describes the package. If you publish this package to pub.dev,
-this README's contents appear on the landing page for your package.
+# Easy Thermal Printer
 
-For information about how to write a good package README, see the guide for
-[writing package pages](https://dart.dev/guides/libraries/writing-package-pages).
+[![pub package](https://img.shields.io/pub/v/easy_thermal_printer.svg)](https://pub.dev/packages/easy_thermal_printer)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Flutter](https://img.shields.io/badge/Platform-Flutter-blue)](https://flutter.dev)
 
-For general information about developing packages, see the Dart guide for
-[creating packages](https://dart.dev/guides/libraries/create-library-packages)
-and the Flutter guide for
-[developing packages and plugins](https://flutter.dev/developing-packages).
--->
+A simple Flutter library for Bluetooth thermal printing using ESC/POS commands.  
+Supports text, images, QR codes, barcodes, and HTML receipt preview.
 
-TODO: Put a short description of the package here that helps potential users
-know whether this package might be useful for them.
+---
 
-## Features
+## 🚀 Features
 
-TODO: List what your package can do. Maybe include images, gifs, or videos.
+- 🖨 Print text, images, barcodes, and QR codes
+- 📏 Support for 58mm and 80mm paper sizes
+- 🔗 Bluetooth scanning, connection, and printing
+- 🧾 Convert receipts to HTML for print preview
+- 💡 Example app with live receipt preview using `flutter_html`
 
-## Getting started
+---
 
-TODO: List prerequisites and provide or point to information on how to
-start using the package.
+## 📦 Installation
 
-## Usage
+Add this to your `pubspec.yaml`:
 
-TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder.
+```yaml
+dependencies:
+  easy_thermal_printer:
+    git:
+      url: https://github.com/robbysoerya/easy_thermal_printer.git
 
-```dart
-const like = 'sample';
-```
+---
 
-## Additional information
+### 🙏 Credits & Inspiration
 
-TODO: Tell users more about the package: where to find more information, how to
-contribute to the package, how to file issues, what response they can expect
-from the package authors, and more.
+This project is a Flutter reimplementation and enhancement inspired by:
+
+- [**DantSu/ESCPOS-ThermalPrinter-Android**](https://github.com/DantSu/ESCPOS-ThermalPrinter-Android)  
+  The original Android Java library that provides ESC/POS printing support.
+
+- [**blue_print_pos**](https://pub.dev/packages/blue_print_pos)  
+  A Flutter plugin for Bluetooth printing that inspired the Flutter integration layer.
+
+Both projects helped shape the design and features of **Easy Thermal Printer**,
+with major rewrites and cross-platform improvements for modern Flutter use.
+

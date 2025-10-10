@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:easy_thermal_printer/src/barcode/barcode.dart';
+import 'package:easy_thermal_printer/src/esc_pos_charset_encoding.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart';
-import 'package:youprint/src/barcode/barcode.dart';
-import 'package:youprint/src/esc_pos_charset_encoding.dart';
 import 'package:zxing_lib/common.dart';
 import 'package:zxing_lib/qrcode.dart' as qr;
 import 'package:zxing_lib/zxing.dart';
@@ -206,7 +206,7 @@ class EscPosPrinterCommands {
   /// Replaces a single bit in a 32-bit unsigned integer.
   static int _transformUint32Bool(int uint32, int shift, bool newValue) {
     return ((0xFFFFFFFF ^ (0x1 << shift)) & uint32) |
-    ((newValue ? 1 : 0) << shift);
+        ((newValue ? 1 : 0) << shift);
   }
 
   /// Extract slices of an image as equal-sized blobs of column-format data.
@@ -270,14 +270,14 @@ class EscPosPrinterCommands {
   List<int> _currentTextDoubleStrike = Uint8List(0);
 
   EscPosPrinterCommands printText(
-      String text,
-      List<int>? textSize,
-      List<int>? textColor,
-      List<int>? textReverseColor,
-      List<int>? textBold,
-      List<int>? textUnderline,
-      List<int>? textDoubleStrike,
-      ) {
+    String text,
+    List<int>? textSize,
+    List<int>? textColor,
+    List<int>? textReverseColor,
+    List<int>? textBold,
+    List<int>? textUnderline,
+    List<int>? textDoubleStrike,
+  ) {
     textSize ??= EscPosPrinterCommands.textSizeNormal;
     textColor ??= EscPosPrinterCommands.textColorBlack;
     textReverseColor ??= EscPosPrinterCommands.textColorReverseOff;

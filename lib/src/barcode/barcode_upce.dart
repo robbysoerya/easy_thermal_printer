@@ -1,13 +1,13 @@
-import 'package:youprint/src/barcode/barcode.dart';
-import 'package:youprint/src/esc_pos_printer_commands.dart';
-import 'package:youprint/src/esc_pos_printer_size.dart';
-import 'package:youprint/src/exceptions/esc_pos_barcode_exception.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_size.dart';
+import 'package:easy_thermal_printer/src/exceptions/esc_pos_barcode_exception.dart';
 
 class BarcodeUPCE extends Barcode {
-  BarcodeUPCE(
-      EscPosPrinterSize printerSize, String code, double widthMM, double heightMM, int textPosition)
-      : super(printerSize, EscPosPrinterCommands.barcodeTypeUPCE, code, textPosition, widthMM,
-            heightMM) {
+  BarcodeUPCE(EscPosPrinterSize printerSize, String code, double widthMM,
+      double heightMM, int textPosition)
+      : super(printerSize, EscPosPrinterCommands.barcodeTypeUPCE, code,
+            textPosition, widthMM, heightMM) {
     checkCode();
   }
 
@@ -21,7 +21,8 @@ class BarcodeUPCE extends Barcode {
     int codeLength = getCodeLength;
 
     if (code.length < codeLength) {
-      throw const EscPosBarcodeException("Code is too short for the barcode type.");
+      throw const EscPosBarcodeException(
+          "Code is too short for the barcode type.");
     }
 
     try {

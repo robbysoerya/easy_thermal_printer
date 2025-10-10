@@ -1,11 +1,11 @@
 import 'dart:convert';
 
+import 'package:easy_thermal_printer/src/esc_pos_charset_encoding.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
+import 'package:easy_thermal_printer/src/exceptions/esc_pos_encoding_exception.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_element.dart';
 import 'package:flutter/foundation.dart';
-import 'package:youprint/src/esc_pos_charset_encoding.dart';
-import 'package:youprint/src/esc_pos_printer.dart';
-import 'package:youprint/src/esc_pos_printer_commands.dart';
-import 'package:youprint/src/exceptions/esc_pos_encoding_exception.dart';
-import 'package:youprint/src/textparser/printer_text_parser_element.dart';
 
 class PrinterTextParserString implements PrinterTextParserElement {
   final EscPosPrinter _printer;
@@ -53,7 +53,8 @@ class PrinterTextParserString implements PrinterTextParserElement {
       try {
         return utf8.encode(_text).length * coef;
       } catch (e) {
-        throw EscPosEncodingException('PrinterTextParserString: ${e.toString()}');
+        throw EscPosEncodingException(
+            'PrinterTextParserString: ${e.toString()}');
       }
     }
 

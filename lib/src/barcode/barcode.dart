@@ -1,5 +1,5 @@
-import 'package:youprint/src/esc_pos_printer_size.dart';
-import 'package:youprint/src/exceptions/exception.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_size.dart';
+import 'package:easy_thermal_printer/src/exceptions/exception.dart';
 
 abstract class Barcode {
   int? barcodeType;
@@ -32,7 +32,8 @@ abstract class Barcode {
     }
 
     if (colWidth == 0) {
-      throw const EscPosBarcodeException("Barcode is too long for the paper size.");
+      throw const EscPosBarcodeException(
+          "Barcode is too long for the paper size.");
     }
 
     _colWidth = colWidth;

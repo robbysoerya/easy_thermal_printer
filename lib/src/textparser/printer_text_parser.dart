@@ -1,6 +1,6 @@
-import 'package:youprint/src/esc_pos_printer.dart';
-import 'package:youprint/src/esc_pos_printer_commands.dart';
-import 'package:youprint/src/textparser/printer_text_parser_line.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_line.dart';
 
 class PrinterTextParser {
   static const String tagsAlignLeft = 'L';

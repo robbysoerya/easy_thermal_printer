@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:youprint/src/extensions/string_extension.dart';
-import 'package:youprint/src/youprint.dart';
+import 'package:easy_thermal_printer/src/easy_thermal_printer.dart';
+import 'package:easy_thermal_printer/src/extensions/string_extension.dart';
 
 import 'receipt_text_style.dart';
 import 'receipt_text_style_type.dart';
@@ -56,7 +56,8 @@ class ReceiptTextLeftRight {
   }
 
   String get content {
-    final int maxCharLine = Youprint.instance.printerNbrCharactersPerLine;
+    final int maxCharLine =
+        EasyThermalPrinter.instance.printerNbrCharactersPerLine;
     final int maxCharColumn =
         maxCharLine - (maxCharLeftText ?? (maxCharLine ~/ 2)) - 1;
     final leftMultiLine = leftText.splitByLength(

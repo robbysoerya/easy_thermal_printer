@@ -1,9 +1,9 @@
 import 'dart:developer';
 import 'dart:typed_data';
 
-import 'package:youprint/src/connection/device_connection.dart';
-import 'package:youprint/src/esc_pos_printer.dart';
-import 'package:youprint/src/esc_pos_printer_size.dart';
+import 'package:easy_thermal_printer/src/connection/device_connection.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_size.dart';
 
 class AsyncEscPosPrinter extends EscPosPrinterSize {
   final DeviceConnection printerConnection;

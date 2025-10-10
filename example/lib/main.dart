@@ -1,291 +1,283 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:example/int_extension.dart';
-import 'package:fluetooth_plus/fluetooth.dart';
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_html/flutter_html.dart';
 import 'package:intl/intl.dart';
-import 'package:youprint/youprint.dart';
 
-void main() {
-  runApp(const MyApp());
-}
+import 'int_extension.dart';
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+void main() => runApp(const EasyPrinterDemoApp());
+
+class EasyPrinterDemoApp extends StatelessWidget {
+  const EasyPrinterDemoApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: 'Easy Thermal Printer Demo',
       theme: ThemeData(
-        primarySwatch: Colors.blue,
+        useMaterial3: true,
+        colorSchemeSeed: Colors.blue,
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const PrinterHomePage(),
+      debugShowCheckedModeBanner: false,
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-  final String title;
+class PrinterHomePage extends StatefulWidget {
+  const PrinterHomePage({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<PrinterHomePage> createState() => _PrinterHomePageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  // This widget is the root of your application.
+class _PrinterHomePageState extends State<PrinterHomePage> {
   bool _isBusy = false;
   List<FluetoothDevice> _devices = [];
-  List<FluetoothDevice> _connectedDevice = [];
+  List<FluetoothDevice> _connectedDevices = [];
+  final _printer = EasyThermalPrinter.instance;
 
-  final _youprint = Youprint.instance;
-
-  Future<void> _refreshPrinters() async {
-    if (_isBusy) {
-      return;
-    }
-    setState(() => _isBusy = true);
-    final List<FluetoothDevice> devices =
-        await Fluetooth().getAvailableDevices();
-    setState(() {
-      _devices = devices;
-      _isBusy = false;
-    });
-  }
+  String _htmlPreview = '';
 
   @override
   void initState() {
     super.initState();
     _refreshPrinters();
-    _youprint.setPaperSize(PaperSize.mm58);
+    _printer.setPaperSize(PaperSize.mm58);
+  }
+
+  Future<void> _refreshPrinters() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    final devices = await _printer.scan();
+    final connected = await _printer.getConnectedDevices();
+    setState(() {
+      _devices = devices;
+      _connectedDevices = connected;
+      _isBusy = false;
+    });
   }
 
   Future<void> _connect(FluetoothDevice device) async {
     if (_isBusy) return;
-
     setState(() => _isBusy = true);
-
-    try {
-      await Fluetooth().connect(
-        device.id,
-      );
-    } catch (_) {
-      setState(() {
-        _isBusy = false;
-      });
-    }
-
-    await Fluetooth().getConnectedDevice().then((connectedDevices) {
-      _connectedDevice = connectedDevices;
-    });
-
+    await _printer.connect(device);
+    final connected = await _printer.getConnectedDevices();
     setState(() {
+      _connectedDevices = connected;
       _isBusy = false;
     });
   }
 
   Future<void> _disconnect(FluetoothDevice device) async {
-    if (_isBusy) {
-      return;
-    }
+    if (_isBusy) return;
     setState(() => _isBusy = true);
-    await Fluetooth().disconnectDevice(device.id);
-    await Fluetooth().getConnectedDevice().then((connectedDevices) {
-      _connectedDevice = connectedDevices;
-    });
+    await _printer.disconnect(device.id);
+    final connected = await _printer.getConnectedDevices();
     setState(() {
+      _connectedDevices = connected;
       _isBusy = false;
     });
   }
 
-  @override
-  void dispose() {
-    Fluetooth().disconnect();
-    super.dispose();
-  }
+  bool _isConnected(FluetoothDevice device) =>
+      _connectedDevices.any((d) => d.id == device.id);
 
-  Future<void> _incrementCounter({
-    FluetoothDevice? device,
-    int totalItems = 1,
-    bool useQR = true,
-    bool useLogo = true,
-  }) async {
-    if (_isBusy) {
-      return;
-    }
-
-    /// Example for Print Image
-    final ByteData logoBytes = await rootBundle.load(
-      'assets/image.png',
-    );
-
-    /// Example for Print Text
-    final ReceiptSectionText receiptText = ReceiptSectionText();
+  /// Build example receipt
+  Future<ReceiptSectionText> _buildReceipt({bool useLogo = true}) async {
+    final logoBytes = await rootBundle.load('assets/image.png');
+    final receipt = ReceiptSectionText();
 
     if (useLogo) {
-      receiptText.addImage(
+      receipt.addImage(
         base64.encode(Uint8List.view(logoBytes.buffer)),
         width: 330,
       );
-      receiptText.addSpacer();
+      receipt.addSpacer();
     }
 
-    /// Merchant name
-    receiptText.addText(
-      'MY STORE',
-      size: ReceiptTextSizeType.large,
-      style: ReceiptTextStyleType.bold,
+    receipt.addText('EASY STORE',
+        size: ReceiptTextSizeType.large, style: ReceiptTextStyleType.bold);
+    receipt.addText('Wisma 46, Jakarta, Indonesia',
+        size: ReceiptTextSizeType.small);
+    receipt.addSpacer();
+
+    receipt.addLeftRightText('Order No', '123456');
+    receipt.addLeftRightText(
+      'Time',
+      DateFormat('H:mm, dd/MM/yy').format(DateTime.now()),
     );
+    receipt.addSpacer(useDashed: true);
 
-    receiptText.addText(
-      'Wisma 46, Jakarta, Indonesia',
-      size: ReceiptTextSizeType.small,
-    );
-
-    receiptText.addSpacer();
-
-    receiptText.addLeftRightText('No. Order', '10');
-
-    receiptText.addCut();
-
-    receiptText.addSpacer(useDashed: true);
-    receiptText.addLeftRightText(
-      'Waktu',
-      DateFormat('H:mm, dd/MM/yy').format(DateTime.now().toLocal()),
-    );
-    receiptText.addSpacer(useDashed: true);
-    int totalAmount = 0;
-    for (int i = 0; i < totalItems; i++) {
-      final qty = math.Random().nextInt(50);
-
-      CartItem cartItem;
-      if (i == 5) {
-        cartItem = CartItem(
-          name: "Ini ceritanya nama item yang panjang banget",
-          quantity: qty,
-          price: 1000,
-        );
-      } else {
-        cartItem = CartItem(
-          name: "Item ${i + 1}",
-          quantity: qty,
-          price: 1000,
-        );
-      }
-
-      receiptText.addText(
-        cartItem.name,
-        alignment: ReceiptAlignment.left,
-        style: ReceiptTextStyleType.bold,
-      );
-      receiptText.addLeftRightText(
-        cartItem.qtyPrice,
-        cartItem.totalPrice.inIDR,
-        leftSize: ReceiptTextSizeType.small,
-      );
-      totalAmount += cartItem.totalPrice;
+    int total = 0;
+    for (int i = 0; i < 5; i++) {
+      final qty = math.Random().nextInt(5) + 1;
+      final price = 1000 + (i * 500);
+      receipt.addText('Item ${i + 1}', style: ReceiptTextStyleType.bold);
+      receipt.addLeftRightText('$qty × ${price.inIDR}', (qty * price).inIDR);
+      total += qty * price;
     }
 
-    receiptText.addSpacer(useDashed: true);
-    receiptText.addLeftRightText(
-      'Total',
-      totalAmount.inIDR,
-      rightStyle: ReceiptTextStyleType.bold,
-    );
-    receiptText.addSpacer(useDashed: true);
-    receiptText.addLeftRightText(
-      'Payment',
-      'Cash',
-      leftStyle: ReceiptTextStyleType.normal,
-      rightStyle: ReceiptTextStyleType.normal,
-    );
+    receipt.addSpacer(useDashed: true);
+    receipt.addLeftRightText('Total', total.inIDR,
+        rightStyle: ReceiptTextStyleType.bold);
+    receipt.addLeftRightText('Payment', 'Cash');
+    receipt.addSpacer();
+    receipt.addText('Scan QR to pay:');
+    receipt.addQR('easythermalprinter', size: 300);
+    receipt.addText('Thank you for your purchase!');
+    return receipt;
+  }
 
-    receiptText.addText('--------------------------------');
+  Future<void> _showPreview(ReceiptSectionText receipt) async {
+    final html = _printer.convertToHtml(receipt.getContent());
+    setState(() => _htmlPreview = html);
+  }
 
-    receiptText.addText('Scan kode QR berikut untuk melakukan pembayaran.');
-
-    if (useQR) {
-      receiptText.addQR(
-        '00020101021226660014ID.LINKAJA.WWW011893000112093847326702151134829309421230303UME51400014ID.CO.QRIS.WWW0211123445678900303UME5204123453033605405290005802ID5913Voopoo Seller6006SERANG61054217162670118231031696394213432071642EF81DA-ED87-44982102126281011555060301163046D09',
-        size: 480,
-      );
-    }
-
-    receiptText
-        .addText('Cek e-menu restaurant di link yang disediakan di bawah ini');
-
-    if (device == null) return;
-
-    // Example 1: Print receipt text with specified paper size
-    await _youprint.printReceiptText(
-      receiptText,
-      device.id,
-      feedCount: 2,
-    );
+  Future<void> _printNow(FluetoothDevice device) async {
+    final receipt = await _buildReceipt();
+    await _printer.printReceiptText(receipt, device.id, feedCount: 2);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: const Text('Easy Thermal Printer'),
+        actions: [
+          IconButton(
+            onPressed: _isBusy ? null : _refreshPrinters,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
-      body: Center(
-        child: ListView.builder(
-          itemCount: _devices.length,
-          itemBuilder: (context, index) {
-            final FluetoothDevice currentDevice = _devices[index];
-            return ListTile(
-              title: Text(currentDevice.name),
-              subtitle: Text(currentDevice.id),
-              trailing: ElevatedButton(
-                onPressed: _connectedDevice.contains(currentDevice)
-                    ? () => _disconnect(currentDevice)
-                    : () => _connect(currentDevice),
-                child: Text(
-                  _connectedDevice.contains(currentDevice)
-                      ? 'Disconnect'
-                      : 'Connect',
+      body: Row(
+        children: [
+          // Printer List Panel
+          Expanded(
+            flex: 1,
+            child: _isBusy
+                ? const Center(child: CircularProgressIndicator())
+                : _devices.isEmpty
+                    ? const Center(child: Text('No printers found'))
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(8),
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemCount: _devices.length,
+                        itemBuilder: (context, index) {
+                          final device = _devices[index];
+                          final isConnected = _isConnected(device);
+                          return Card(
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            child: ListTile(
+                              leading: Icon(
+                                isConnected
+                                    ? Icons.print
+                                    : Icons.print_disabled,
+                                color: isConnected ? Colors.green : Colors.grey,
+                              ),
+                              title: Text(device.name),
+                              subtitle: Text(device.id),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.visibility),
+                                    tooltip: 'Preview Receipt',
+                                    onPressed: () async {
+                                      final receipt = await _buildReceipt();
+                                      _showPreview(receipt);
+                                    },
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.print),
+                                    tooltip: 'Print Receipt',
+                                    onPressed: isConnected
+                                        ? () => _printNow(device)
+                                        : null,
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: isConnected
+                                          ? Colors.redAccent
+                                          : Colors.blueAccent,
+                                    ),
+                                    onPressed: isConnected
+                                        ? () => _disconnect(device)
+                                        : () => _connect(device),
+                                    child: Text(
+                                        isConnected ? 'Disconnect' : 'Connect'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+          ),
+
+          // HTML Preview Panel
+          Expanded(
+            flex: 1,
+            child: Column(
+              children: [
+                Container(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  padding: const EdgeInsets.all(8),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.receipt_long),
+                      SizedBox(width: 8),
+                      Text('Receipt Preview',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16)),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
+                Expanded(
+                  child: _htmlPreview.isEmpty
+                      ? const Center(child: Text('No preview available'))
+                      : SingleChildScrollView(
+                          child: Html(
+                            data: _htmlPreview,
+                            style: {
+                              "body": Style(
+                                backgroundColor: Colors.white,
+                                margin: Margins.zero,
+                                padding: HtmlPaddings.zero,
+                                fontFamily: 'Courier New',
+                                fontSize: FontSize.medium,
+                              ),
+                              "img": Style(
+                                alignment: Alignment.center,
+                                margin: Margins.symmetric(vertical: 8),
+                              ),
+                              "hr": Style(
+                                border: const Border(
+                                  top: BorderSide(
+                                      color: Colors.black,
+                                      width: 1.5,
+                                      style: BorderStyle.solid),
+                                ),
+                              ),
+                              ".text-center":
+                                  Style(textAlign: TextAlign.center),
+                              ".text-left": Style(textAlign: TextAlign.left),
+                              ".text-right": Style(textAlign: TextAlign.right),
+                            },
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _connectedDevice.isEmpty
-            ? _refreshPrinters
-            : () {
-                for (var device in _connectedDevice) {
-                  _incrementCounter(
-                    device: device,
-                    useQR: false,
-                    useLogo: false,
-                  );
-                }
-              },
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ), // This trailing comma makes auto-formatting nicer for build methods.
     );
   }
-}
-
-class CartItem {
-  const CartItem({
-    required this.name,
-    required this.quantity,
-    required this.price,
-  });
-
-  final String name;
-  final int quantity;
-  final int price;
-
-  String get qtyPrice => '$quantity x ${price.inIDR}';
-
-  int get totalPrice => quantity * price;
 }

@@ -1,4 +1,4 @@
-import 'package:youprint/youprint.dart';
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
 
 import 'collection_style.dart';
 import 'receipt_text_style.dart';
@@ -23,7 +23,7 @@ class ReceiptText {
 
   String get content {
     StringBuffer stringBuffer = StringBuffer();
-    final int maxChar = Youprint.instance.printerNbrCharactersPerLine;
+    final int maxChar = EasyThermalPrinter.instance.printerNbrCharactersPerLine;
     final multiLines = alignment == ReceiptAlignment.center
         ? text.splitByLength(maxChar)
         : [text];

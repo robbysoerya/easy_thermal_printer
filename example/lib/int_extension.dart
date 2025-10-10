@@ -1,21 +1,20 @@
 import 'package:intl/intl.dart';
 
 extension PriceUtils on int {
+  /// Format integer to Indonesian Rupiah, e.g. 15000 → Rp15.000 or -15000 → -Rp15.000
   String get inIDR {
-    final NumberFormat numberFormat = NumberFormat('#,##0', 'ID');
-    final String formatted = numberFormat.format(this);
-    final String formattedFinal = formatted.contains('-')
-        ? '${formatted.substring(0, 1)} Rp${formatted.substring(1, formatted.length)}'
-        : 'Rp$formatted';
-    return formattedFinal;
+    final formatter = NumberFormat('#,##0', 'id_ID');
+    final absValue = abs();
+    final formatted = formatter.format(absValue);
+    return this < 0 ? '-Rp$formatted' : 'Rp$formatted';
   }
 
+  /// Format integer to numeric price (without currency symbol),
+  /// e.g. 15000 → 15.000 or -15000 → -15.000
   String get inPrice {
-    final NumberFormat numberFormat = NumberFormat('#,##0', 'ID');
-    final String formatted = numberFormat.format(this);
-    final String formattedFinal = formatted.contains('-')
-        ? '${formatted.substring(0, 1)} ${formatted.substring(1, formatted.length)}'
-        : formatted;
-    return formattedFinal;
+    final formatter = NumberFormat('#,##0', 'id_ID');
+    final absValue = abs();
+    final formatted = formatter.format(absValue);
+    return this < 0 ? '-$formatted' : formatted;
   }
 }

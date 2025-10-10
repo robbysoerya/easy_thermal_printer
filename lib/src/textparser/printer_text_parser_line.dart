@@ -1,5 +1,5 @@
-import 'package:youprint/src/textparser/printer_text_parser.dart';
-import 'package:youprint/src/textparser/printer_text_parser_column.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_column.dart';
 
 class PrinterTextParserLine {
   final PrinterTextParser textParser;
@@ -15,7 +15,8 @@ class PrinterTextParserLine {
     this.textParser,
     this.textLine,
   ) {
-    int nbrCharactersPerLine = getTextParser.getPrinter.getPrinterNbrCharactersPerLine;
+    int nbrCharactersPerLine =
+        getTextParser.getPrinter.getPrinterNbrCharactersPerLine;
 
     String? regexAlignTags = PrinterTextParser.getRegexAlignTags();
 
@@ -62,7 +63,8 @@ class PrinterTextParserLine {
 
   int get getNbrCharForgetted => _nbrCharForgetted;
 
-  void setNbrCharColumnExceeded(int newValue) => _nbrCharColumnExceeded = newValue;
+  void setNbrCharColumnExceeded(int newValue) =>
+      _nbrCharColumnExceeded = newValue;
 
   int get getNbrCharColumnExceeded => _nbrCharColumnExceeded;
 }

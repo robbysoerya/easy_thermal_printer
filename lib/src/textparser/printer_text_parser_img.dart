@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:image/image.dart';
-import 'package:youprint/src/exceptions/exception.dart';
-import 'package:youprint/youprint.dart';
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
+import 'package:easy_thermal_printer/src/exceptions/exception.dart';
 
 class PrinterTextParserImg implements PrinterTextParserElement {
   final int _length = 0;

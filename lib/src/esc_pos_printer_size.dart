@@ -1,5 +1,5 @@
+import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
 import 'package:image/image.dart';
-import 'package:youprint/src/esc_pos_printer_commands.dart';
 
 class EscPosPrinterSize {
   static const double inchToMM = 25.4;
@@ -16,7 +16,8 @@ class EscPosPrinterSize {
     this.printerWidthMM,
     this._printerNbrCharactersPerLine,
   ) {
-    int printingWidthPx = (printerWidthMM * printerDpi / EscPosPrinterSize.inchToMM).round();
+    int printingWidthPx =
+        (printerWidthMM * printerDpi / EscPosPrinterSize.inchToMM).round();
     printerWidthPx = printingWidthPx + (printingWidthPx % 8);
     printerCharSizeWidthPx = printingWidthPx ~/ _printerNbrCharactersPerLine;
   }

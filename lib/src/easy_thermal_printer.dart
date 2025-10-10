@@ -3,23 +3,23 @@ import 'dart:convert';
 import 'dart:developer';
 import 'dart:typed_data';
 
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
+import 'package:easy_thermal_printer/src/receipt/receipt_image.dart';
 import 'package:fluetooth_plus/fluetooth.dart';
 import 'package:flutter/services.dart';
-import 'package:youprint/src/receipt/receipt_image.dart';
-import 'package:youprint/youprint.dart';
 
 export 'package:fluetooth_plus/fluetooth.dart' show FluetoothDevice;
 
 enum PaperSize { mm58, mm80 }
 
-class Youprint {
-  Youprint._internal() {
+class EasyThermalPrinter {
+  EasyThermalPrinter._internal() {
     _initializePrinter();
   }
 
-  static final Youprint _instance = Youprint._internal();
+  static final EasyThermalPrinter _instance = EasyThermalPrinter._internal();
 
-  static Youprint get instance => _instance;
+  static EasyThermalPrinter get instance => _instance;
 
   static const int printerDpi = 203;
 

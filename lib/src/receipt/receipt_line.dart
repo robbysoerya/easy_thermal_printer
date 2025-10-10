@@ -1,4 +1,4 @@
-import 'package:youprint/youprint.dart';
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
 
 class ReceiptLine {
   ReceiptLine({this.count = 1, this.useDashed = false});
@@ -21,7 +21,9 @@ class ReceiptLine {
 
   String get _generateDash {
     String dash = '';
-    for (int i = 0; i < Youprint.instance.printerNbrCharactersPerLine; i++) {
+    for (int i = 0;
+        i < EasyThermalPrinter.instance.printerNbrCharactersPerLine;
+        i++) {
       dash += '-';
     }
     return dash;

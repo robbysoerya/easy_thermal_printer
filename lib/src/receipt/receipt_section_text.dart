@@ -1,4 +1,4 @@
-import 'package:youprint/src/receipt/receipt_barcode.dart';
+import 'package:easy_thermal_printer/src/receipt/receipt_barcode.dart';
 
 import 'collection_style.dart';
 import 'receipt.dart';

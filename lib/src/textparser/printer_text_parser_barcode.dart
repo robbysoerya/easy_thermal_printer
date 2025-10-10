@@ -1,25 +1,29 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:youprint/src/barcode/barcode.dart';
-import 'package:youprint/src/barcode/barcode_128.dart';
-import 'package:youprint/src/barcode/barcode_ean13.dart';
-import 'package:youprint/src/barcode/barcode_ean8.dart';
-import 'package:youprint/src/barcode/barcode_upca.dart';
-import 'package:youprint/src/barcode/barcode_upce.dart';
-import 'package:youprint/src/esc_pos_printer.dart';
-import 'package:youprint/src/esc_pos_printer_commands.dart';
-import 'package:youprint/src/exceptions/exception.dart';
-import 'package:youprint/src/textparser/textparser.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode_128.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode_ean13.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode_ean8.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode_upca.dart';
+import 'package:easy_thermal_printer/src/barcode/barcode_upce.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
+import 'package:easy_thermal_printer/src/exceptions/exception.dart';
+import 'package:easy_thermal_printer/src/textparser/textparser.dart';
 
 class PrinterTextParserBarcode implements PrinterTextParserElement {
   Barcode? _barcode;
   int? _length;
   List<int> _align = [];
 
-  PrinterTextParserBarcode(PrinterTextParserColumn printerTextParserColumn, String textAlign,
-      HashMap<String, String> barcodeAttributes, String code) {
-    EscPosPrinter printer = printerTextParserColumn.getLine.getTextParser.getPrinter;
+  PrinterTextParserBarcode(
+      PrinterTextParserColumn printerTextParserColumn,
+      String textAlign,
+      HashMap<String, String> barcodeAttributes,
+      String code) {
+    EscPosPrinter printer =
+        printerTextParserColumn.getLine.getTextParser.getPrinter;
     code = code.trim();
     _align = EscPosPrinterCommands.textAlignLeft;
     switch (textAlign) {
@@ -35,7 +39,8 @@ class PrinterTextParserBarcode implements PrinterTextParserElement {
     double height = 10.0;
 
     if (barcodeAttributes.containsKey(PrinterTextParser.attrBarcodeHeight)) {
-      String? barcodeAttribute = barcodeAttributes[PrinterTextParser.attrBarcodeHeight];
+      String? barcodeAttribute =
+          barcodeAttributes[PrinterTextParser.attrBarcodeHeight];
 
       if (barcodeAttribute == null) {
         throw const EscPosParserException(
@@ -52,7 +57,8 @@ class PrinterTextParserBarcode implements PrinterTextParserElement {
 
     double width = 0.0;
     if (barcodeAttributes.containsKey(PrinterTextParser.attrBarcodeWidth)) {
-      String? barcodeAttribute = barcodeAttributes[PrinterTextParser.attrBarcodeWidth];
+      String? barcodeAttribute =
+          barcodeAttributes[PrinterTextParser.attrBarcodeWidth];
 
       if (barcodeAttribute == null) {
         throw const EscPosParserException(
@@ -68,8 +74,10 @@ class PrinterTextParserBarcode implements PrinterTextParserElement {
     }
 
     int textPosition = EscPosPrinterCommands.barcodeTextPositionBelow;
-    if (barcodeAttributes.containsKey(PrinterTextParser.attrBarcodeTextPosition)) {
-      String? barcodeAttribute = barcodeAttributes[PrinterTextParser.attrBarcodeTextPosition];
+    if (barcodeAttributes
+        .containsKey(PrinterTextParser.attrBarcodeTextPosition)) {
+      String? barcodeAttribute =
+          barcodeAttributes[PrinterTextParser.attrBarcodeTextPosition];
 
       if (barcodeAttribute == null) {
         throw const EscPosParserException(

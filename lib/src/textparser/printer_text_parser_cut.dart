@@ -1,4 +1,4 @@
-import 'package:youprint/youprint.dart';
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
 
 class PrinterTextParserCut implements PrinterTextParserElement {
   @override

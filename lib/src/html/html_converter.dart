@@ -2,12 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:barcode_image/barcode_image.dart';
+import 'package:easy_thermal_printer/src/easy_thermal_printer.dart';
 import 'package:image/image.dart';
-import 'package:youprint/src/youprint.dart';
-import 'package:zxing_lib/common.dart';
 import 'package:zxing_lib/qrcode.dart';
 import 'package:zxing_lib/zxing.dart';
 
+/// Converts receipt text with tags to printable HTML
+/// Supports [C], [L], [R], <img>, <qrcode>, and <barcode> tags.
 class HtmlConverter {
   static String convertToHtmlReceipt(String formattedText) {
     final tagPattern = RegExp(r'\[(C|L|R)\]');
@@ -16,173 +17,173 @@ class HtmlConverter {
     final barcodePattern =
         RegExp(r"\[C]<barcode type='128' width='(\d+)'>(.*?)<\/barcode>");
 
-    final htmlBuffer = StringBuffer();
+    final html = StringBuffer()
+      ..writeln('<!DOCTYPE html>')
+      ..writeln('<html lang="en">')
+      ..writeln('<head>')
+      ..writeln('<meta charset="UTF-8">')
+      ..writeln(
+          '<meta name="viewport" content="width=device-width, initial-scale=1.0">')
+      ..writeln('<title>Receipt</title>')
+      ..writeln(_receiptCss)
+      ..writeln('</head>')
+      ..writeln('<body>')
+      ..writeln('<div class="receipt"><div class="container">');
 
-    htmlBuffer.writeln('<!DOCTYPE html>');
-    htmlBuffer.writeln('<html lang="en">');
-    htmlBuffer.writeln('<head>');
-    htmlBuffer.writeln('<meta charset="UTF-8">');
-    htmlBuffer.writeln(
-        '<meta name="viewport" content="width=device-width, initial-scale=1.0">');
-    htmlBuffer.writeln('<title>Receipt</title>');
-    htmlBuffer.writeln('<style>');
-    htmlBuffer.writeln('''
-      body, p { margin: 0px; padding: 0px; font-family: helvetica; }
-      body { background: #eee; width: 576px; font-size: 1.8em; }
-      .receipt { max-width: 576px; margin: auto; background: white; }
-      .container { padding: 5px 15px; }
-      hr { border-top: 2px dashed black; }
-      .text-center { text-align: center; }
-      .text-left { text-align: left; }
-      .text-right { text-align: right; }
-      .full-width { width: 100%; }
-      .inline-block { display: inline-block; }
-      .left { float: left; }
-      .right { float: right; }
-      .text-small { font-size: 0.8em; }
-      .text-medium { font-size: 1.2em; }
-      .text-large { font-size: 1.6em; }
-  ''');
-    htmlBuffer.writeln('</style>');
-    htmlBuffer.writeln('</head>');
-    htmlBuffer.writeln('<body>');
-    htmlBuffer.writeln('<div class="receipt">');
-    htmlBuffer.writeln('<div class="container">');
+    for (final rawLine in formattedText.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
 
-    final lines = formattedText.split('\n');
-    for (var line in lines) {
-      if (line.trim().isEmpty) continue;
-
-      if (line.trim() == '[C]--------------------------------') {
-        // Convert this line to <hr>
-        htmlBuffer.writeln('<hr>');
+      // --- Horizontal divider ---
+      if (line == '[C]--------------------------------') {
+        html.writeln('<hr>');
         continue;
       }
 
-      if (line.trim() == '[L]') {
-        // Convert this line to <br>
-        htmlBuffer.writeln('<br>');
+      // --- Line break ---
+      if (line == '[L]') {
+        html.writeln('<br>');
         continue;
       }
 
-      // Handle <img> tag conversion
+      // --- Image block ---
       final imgMatch = imgPattern.firstMatch(line);
       if (imgMatch != null) {
         final width = imgMatch.group(1);
         final base64 = imgMatch.group(2);
-        final imgHtml =
-            '<img src="data:image/png;base64,$base64" width="$width"/>';
-        htmlBuffer.writeln('<div class="text-center">$imgHtml</div>');
+        html.writeln(
+            '<div class="text-center"><img src="data:image/png;base64,$base64" width="$width" alt="image"/></div>');
         continue;
       }
 
-      // Handle <qrcode> tag conversion
+      // --- QR code block ---
       final qrMatch = qrPattern.firstMatch(line);
       if (qrMatch != null) {
-        final size = qrMatch.group(1);
-        final data = qrMatch.group(2);
-
-        final px = Youprint.instance.mmToPx(int.tryParse(size ?? '') ?? 0);
-        final base64Data = base64.encode(_convertQRCodeToBytes(
-          data ?? '',
-          px,
-        ));
-
-        final qrHtml =
-            '<img src="data:image/png;base64,$base64Data" width="$px"/>';
-        htmlBuffer.writeln('<div class="text-center">$qrHtml</div>');
+        final size = int.tryParse(qrMatch.group(1) ?? '0') ?? 0;
+        final data = qrMatch.group(2) ?? '';
+        final px = EasyThermalPrinter.instance.mmToPx(size);
+        final base64Qr = base64.encode(_generateQRCode(data, px));
+        html.writeln(
+            '<div class="text-center"><img src="data:image/png;base64,$base64Qr" width="$px" alt="QR Code"/></div>');
         continue;
       }
 
-      // Handle <barcode> tag conversion
-      final barcodeMath = barcodePattern.firstMatch(line);
-      if (barcodeMath != null) {
-        final data = barcodeMath.group(2);
-        final base64Data = base64.encode(_generateBarcodeImage(data ?? ''));
-
-        final barcodeHtml = '<img src="data:image/png;base64,$base64Data"/>';
-        htmlBuffer.writeln('<div class="text-center">$barcodeHtml</div>');
+      // --- Barcode block ---
+      final barcodeMatch = barcodePattern.firstMatch(line);
+      if (barcodeMatch != null) {
+        final data = barcodeMatch.group(2) ?? '';
+        final base64Barcode = base64.encode(_generateBarcode(data));
+        html.writeln(
+            '<div class="text-center"><img src="data:image/png;base64,$base64Barcode" alt="Barcode"/></div>');
         continue;
       }
 
-      final matches = tagPattern.allMatches(line);
+      // --- Alignment tags (C, L, R) ---
+      final matches = tagPattern.allMatches(line).toList();
       if (matches.length > 1) {
-        // Line has multiple tags, split the content
-        htmlBuffer.writeln('<p class="full-width inline-block">');
-        for (var match in matches) {
+        html.writeln('<p class="inline-row">');
+        for (var i = 0; i < matches.length; i++) {
+          final match = matches[i];
           final alignment = match.group(1);
-          final className = alignment == 'C'
-              ? 'text-center'
-              : alignment == 'L'
-                  ? 'left'
-                  : 'right';
-          final start = match.end;
-          final nextMatchStart = matches
-              .skipWhile((m) => m.start <= start)
-              .map((m) => m.start)
-              .firstWhere((_) => true, orElse: () => line.length);
-
-          final content = line.substring(start, nextMatchStart).trim();
-          htmlBuffer.writeln('<span class="$className">$content</span>');
+          final nextStart =
+              (i + 1 < matches.length) ? matches[i + 1].start : line.length;
+          final content = line.substring(match.end, nextStart).trim();
+          final cls = _alignmentClass(alignment);
+          html.writeln('<span class="$cls">$content</span>');
         }
-        htmlBuffer.writeln('</p>');
+        html.writeln('</p>');
       } else if (matches.isNotEmpty) {
-        // Single tag line
-        final match = matches.first;
-        final alignment = match.group(1);
-        final className = alignment == 'C'
-            ? 'text-center'
-            : alignment == 'L'
-                ? 'text-left'
-                : 'text-right';
-        final content = line.replaceFirst(tagPattern, '')
-          ..replaceAll("size = 'normal'", '').trim();
-        htmlBuffer.writeln('<div class="$className">$content</div>');
+        final align = matches.first.group(1);
+        final cls = _alignmentClass(align);
+        final content = line
+            .replaceFirst(tagPattern, '')
+            .replaceAll("size='normal'", '')
+            .trim();
+        html.writeln('<div class="$cls">$content</div>');
       }
     }
 
-    htmlBuffer.writeln('</div>');
-    htmlBuffer.writeln('</div>');
-    htmlBuffer.writeln('</body>');
-    htmlBuffer.writeln('</html>');
-
-    return htmlBuffer.toString();
+    html
+      ..writeln('</div></div>')
+      ..writeln('</body></html>');
+    return html.toString();
   }
 
-  static Uint8List _generateBarcodeImage(String code) {
-    final Image image = Image(width: 400, height: 150);
-    fill(image, color: ColorRgb8(255, 255, 255));
-    drawBarcode(image, Barcode.code128(), code, font: arial24);
-    return encodePng(image).buffer.asUint8List();
+  // --- CSS Styling ---
+  static const _receiptCss = '''
+<style>
+  body { background: #eee; font-family: 'Courier New', monospace; }
+  .receipt {
+    background: #fff;
+    margin: 20px auto;
+    padding: 16px;
+    border-radius: 8px;
+    width: 576px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  }
+  .container { padding: 10px; }
+  hr {
+    border: none;
+    border-top: 2px dashed #000;
+    margin: 8px 0;
+  }
+  .text-center { text-align: center; }
+  .text-left { text-align: left; }
+  .text-right { text-align: right; }
+  .inline-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 1em;
+  }
+  img { display: block; margin: 6px auto; }
+  p, div { line-height: 1.4; font-size: 1em; }
+</style>
+''';
+
+  // --- Alignment utility ---
+  static String _alignmentClass(String? align) {
+    switch (align) {
+      case 'L':
+        return 'text-left';
+      case 'R':
+        return 'text-right';
+      case 'C':
+      default:
+        return 'text-center';
+    }
   }
 
-  static Uint8List _convertQRCodeToBytes(String data, int size) {
-    QRCodeWriter writer = QRCodeWriter();
-    BitMatrix matrix;
+  // --- Barcode generator ---
+  static Uint8List _generateBarcode(String data) {
+    final img = Image(width: 400, height: 150);
+    fill(img, color: ColorRgb8(255, 255, 255));
+    drawBarcode(img, Barcode.code128(), data, font: arial24);
+    return encodePng(img).buffer.asUint8List();
+  }
 
+  // --- QR code generator ---
+  static Uint8List _generateQRCode(String data, int size) {
     try {
-      matrix = writer.encode(
+      final matrix = QRCodeWriter().encode(
         data,
         BarcodeFormat.qrCode,
         size,
         size,
         const EncodeHint(errorCorrectionLevel: ErrorCorrectionLevel.M),
       );
-    } catch (e) {
-      throw Exception("Unable to encode QR code");
-    }
-
-    Image image = Image(width: size, height: size);
-    for (int x = 0; x < size; x++) {
-      for (int y = 0; y < size; y++) {
-        image.setPixel(
-          x,
-          y,
-          matrix.get(x, y) ? ColorRgb8(0, 0, 0) : ColorRgb8(255, 255, 255),
-        );
+      final img = Image(width: size, height: size);
+      for (int x = 0; x < size; x++) {
+        for (int y = 0; y < size; y++) {
+          img.setPixel(
+            x,
+            y,
+            matrix.get(x, y) ? ColorRgb8(0, 0, 0) : ColorRgb8(255, 255, 255),
+          );
+        }
       }
+      return encodePng(img).buffer.asUint8List();
+    } catch (_) {
+      throw Exception('Failed to generate QR code');
     }
-
-    return encodePng(image).buffer.asUint8List();
   }
 }

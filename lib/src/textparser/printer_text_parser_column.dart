@@ -1,6 +1,6 @@
 import 'dart:collection';
 
-import 'package:youprint/youprint.dart';
+import 'package:easy_thermal_printer/easy_thermal_printer.dart';
 
 class PrinterTextParserColumn {
   PrinterTextParserColumn(this._textParserLine, this._textColumn) {

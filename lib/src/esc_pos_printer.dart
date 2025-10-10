@@ -1,12 +1,12 @@
-import 'package:youprint/src/connection/device_connection.dart';
-import 'package:youprint/src/esc_pos_printer_commands.dart';
-import 'package:youprint/src/esc_pos_printer_size.dart';
-import 'package:youprint/src/exceptions/esc_pos_encoding_exception.dart';
-import 'package:youprint/src/textparser/printer_text_parser.dart';
-import 'package:youprint/src/textparser/printer_text_parser_column.dart';
-import 'package:youprint/src/textparser/printer_text_parser_element.dart';
-import 'package:youprint/src/textparser/printer_text_parser_line.dart';
-import 'package:youprint/src/textparser/printer_text_parser_string.dart';
+import 'package:easy_thermal_printer/src/connection/device_connection.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
+import 'package:easy_thermal_printer/src/esc_pos_printer_size.dart';
+import 'package:easy_thermal_printer/src/exceptions/esc_pos_encoding_exception.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_column.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_element.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_line.dart';
+import 'package:easy_thermal_printer/src/textparser/printer_text_parser_string.dart';
 
 import 'esc_pos_charset_encoding.dart';
 
@@ -29,12 +29,14 @@ class EscPosPrinter extends EscPosPrinterSize {
         );
   }
 
-  Future<EscPosPrinter?> printFormattedText(String text, int dotsFeedPaper) async {
+  Future<EscPosPrinter?> printFormattedText(
+      String text, int dotsFeedPaper) async {
     if (_printer == null || printerNbrCharactersPerLine == 0) {
       return this;
     }
     PrinterTextParser textParser = PrinterTextParser(this);
-    List<PrinterTextParserLine?> linesParsed = textParser.setFormattedText(text).parse();
+    List<PrinterTextParserLine?> linesParsed =
+        textParser.setFormattedText(text).parse();
     _printer?.reset();
 
     for (PrinterTextParserLine? line in linesParsed) {
@@ -42,7 +44,8 @@ class EscPosPrinter extends EscPosPrinterSize {
         List<PrinterTextParserColumn?> columns = line.getColumns;
         PrinterTextParserElement? lastElement;
         for (PrinterTextParserColumn? column in columns) {
-          if (column == null) throw const EscPosEncodingException('Failed to parse');
+          if (column == null)
+            throw const EscPosEncodingException('Failed to parse');
           List<PrinterTextParserElement?> elements = column.getElements;
           for (PrinterTextParserElement? element in elements) {
             if (element != null) {

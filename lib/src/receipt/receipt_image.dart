@@ -1,4 +1,4 @@
-import 'package:youprint/src/youprint.dart';
+import 'package:easy_thermal_printer/src/easy_thermal_printer.dart';
 
 import 'collection_style.dart';
 import 'receipt.dart';
@@ -17,7 +17,7 @@ class ReceiptImage {
   final PaperSize paperSize;
 
   String get content =>
-      "$_alignmentStyle<img>${Youprint.instance.base64toHexadecimal(base64, width)}</img>\n";
+      "$_alignmentStyle<img>${EasyThermalPrinter.instance.base64toHexadecimal(base64, width)}</img>\n";
 
   String get _alignmentStyle {
     if (alignment == ReceiptAlignment.left) {
