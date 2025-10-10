@@ -1,3 +1,8 @@
+/// Main library entry point for the easy thermal printer utilities.
+///
+/// This library re-exports the different modules that make up the
+/// easy_thermal_printer package so that consumers can access the full API
+/// from a single import.
 library easy_thermal_printer;
 
 export 'src/async/async_esc_pos_printer.dart';
