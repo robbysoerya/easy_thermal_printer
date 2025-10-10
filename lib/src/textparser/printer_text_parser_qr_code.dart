@@ -1,9 +1,9 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:easy_thermal_printer/src//exceptions/exception.dart';
 import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
 import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
+import 'package:easy_thermal_printer/src/exceptions/exception.dart';
 import 'package:easy_thermal_printer/src/textparser/textparser.dart';
 
 class PrinterTextParserQRCode extends PrinterTextParserImg {
