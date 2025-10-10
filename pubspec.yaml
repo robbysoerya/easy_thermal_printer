@@ -2,7 +2,7 @@ name: easy_thermal_printer
 description: >
   A simple Flutter library for Bluetooth thermal printing using ESC/POS commands.
   Supports text, images, QR codes, barcodes, and HTML receipt preview.
-version: 1.0.0
+version: 1.0.1
 homepage: https://github.com/robbysoerya/easy_thermal_printer
 repository: https://github.com/robbysoerya/easy_thermal_printer
 issue_tracker: https://github.com/robbysoerya/easy_thermal_printer/issues
