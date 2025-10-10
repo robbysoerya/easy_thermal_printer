@@ -28,6 +28,7 @@ dependencies:
   easy_thermal_printer:
     git:
       url: https://github.com/robbysoerya/easy_thermal_printer.git
+```
 
 ---
 
