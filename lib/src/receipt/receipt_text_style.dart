@@ -41,8 +41,6 @@ class ReceiptTextStyle {
         return "size='normal'";
       case ReceiptTextSizeType.extraLarge:
         return "size='wide'";
-      default:
-        return "size='normal'";
     }
   }
 }

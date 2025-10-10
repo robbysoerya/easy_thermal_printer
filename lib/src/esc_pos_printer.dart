@@ -44,8 +44,9 @@ class EscPosPrinter extends EscPosPrinterSize {
         List<PrinterTextParserColumn?> columns = line.getColumns;
         PrinterTextParserElement? lastElement;
         for (PrinterTextParserColumn? column in columns) {
-          if (column == null)
+          if (column == null) {
             throw const EscPosEncodingException('Failed to parse');
+          }
           List<PrinterTextParserElement?> elements = column.getElements;
           for (PrinterTextParserElement? element in elements) {
             if (element != null) {
