@@ -10,10 +10,20 @@ import 'package:easy_thermal_printer/src/textparser/printer_text_parser_string.d
 
 import 'esc_pos_charset_encoding.dart';
 
+/// Handles formatting and sending ESC/POS commands to a printer connection.
 class EscPosPrinter extends EscPosPrinterSize {
+  /// Connection used to collect the bytes sent to the printer.
   final DeviceConnection printerConnection;
+  /// Charset encoding that should be used when converting text to bytes.
   final EscPosCharsetEncoding? charsetEncoding;
+  /// Optional low level command helper implementation.
   final EscPosPrinterCommands? printer;
+
+  /// Creates a new ESC/POS printer with the provided [printerConnection] and
+  /// optional [charsetEncoding] and command handler [printer].
+  ///
+  /// The printer measurements are passed to [EscPosPrinterSize] so that
+  /// formatting utilities can determine the available printing area.
   EscPosPrinter(
     this.printerConnection,
     this.charsetEncoding,
@@ -29,6 +39,8 @@ class EscPosPrinter extends EscPosPrinterSize {
         );
   }
 
+  /// Parses the provided [text] and sends the resulting commands to the
+  /// underlying printer, adding [dotsFeedPaper] blank dots at the end.
   Future<EscPosPrinter?> printFormattedText(
       String text, int dotsFeedPaper) async {
     if (_printer == null || printerNbrCharactersPerLine == 0) {
@@ -67,6 +79,11 @@ class EscPosPrinter extends EscPosPrinterSize {
     return this;
   }
 
+  /// Prints [text] and optionally executes post-print actions like cutting the
+  /// paper or opening the cash drawer.
+  ///
+  /// Additional paper can be fed either in millimeters ([mmFeedPaper]) or
+  /// printer dots ([dotsFeedPaper]).
   EscPosPrinter? printFormattedTextAndCut(
     String text, {
     double? mmFeedPaper,
@@ -96,5 +113,6 @@ class EscPosPrinter extends EscPosPrinterSize {
 
   EscPosPrinterCommands? _printer;
 
+  /// Provides access to the active charset encoding.
   EscPosCharsetEncoding? get getEncoding => _printer?.getCharsetEncoding;
 }
