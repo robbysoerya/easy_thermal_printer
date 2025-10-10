@@ -7,7 +7,6 @@ homepage: https://github.com/robbysoerya/easy_thermal_printer
 repository: https://github.com/robbysoerya/easy_thermal_printer
 issue_tracker: https://github.com/robbysoerya/easy_thermal_printer/issues
 documentation: https://pub.dev/documentation/easy_thermal_printer/latest/
-publisher: robbysoerya.dev
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
