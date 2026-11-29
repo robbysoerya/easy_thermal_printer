@@ -367,6 +367,44 @@ void main() {
       expect(markupHtml, contains('<hr>'));
       expect(markupHtml, isNot(contains('<script>')));
     });
+
+    test(
+        'defaults to HtmlReceiptStyle.classic full-bleed 576px CSS and supports thermalCard preset',
+        () {
+      final ReceiptSectionText receipt = ReceiptSectionText()
+        ..addText('Store Header', style: ReceiptTextStyleType.bold)
+        ..addLeftRightText('Total', 'Rp10.000');
+
+      final EasyThermalPrinter printer = EasyThermalPrinter();
+
+      final String classicHtml = printer.previewReceiptHtml(receipt);
+      expect(
+          classicHtml, contains('font-family: Helvetica, Arial, sans-serif;'));
+      expect(classicHtml, contains('font-size: 1.8em;'));
+      expect(classicHtml, contains('width: 576px;'));
+      expect(classicHtml, contains('margin: 0;'));
+      expect(classicHtml, contains('border-radius: 0px;'));
+      expect(classicHtml, isNot(contains('font-size: 14px;')));
+      expect(classicHtml, isNot(contains('box-shadow:')));
+
+      final String cardHtml = printer.convertToHtml(
+        receipt.getContent(),
+        style: HtmlReceiptStyle.thermalCard,
+      );
+      expect(cardHtml,
+          contains("font-family: 'Courier New', Courier, monospace;"));
+      expect(cardHtml, contains('font-size: 14px;'));
+      expect(cardHtml, contains('width: 384px;'));
+      expect(cardHtml, contains('margin: 16px auto;'));
+      expect(cardHtml, contains('border-radius: 8px;'));
+      expect(cardHtml, contains('box-shadow: 0 2px 10px rgba(0,0,0,0.08);'));
+
+      final HtmlReceiptStyle custom =
+          HtmlReceiptStyle.thermalCard.copyWith(receiptWidthPx: 576);
+      expect(custom.receiptWidthPx, 576);
+      expect(custom.fullBleed, isFalse);
+      expect(custom, isNot(equals(HtmlReceiptStyle.thermalCard)));
+    });
   });
 
   group('PrinterTextParser regressions', () {

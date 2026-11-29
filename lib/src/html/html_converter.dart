@@ -6,6 +6,7 @@ import 'package:barcode/barcode.dart' as bc;
 import 'package:barcode_image/barcode_image.dart' as bc_img;
 import 'package:image/image.dart' as img;
 
+import '../models/html_receipt_style.dart';
 import '../receipt/receipt_alignment.dart';
 import '../receipt/receipt_barcode_type.dart';
 import '../receipt/receipt_image.dart';
@@ -45,10 +46,15 @@ class HtmlConverter {
   /// Renders a typed [ReceiptSectionText] directly to an HTML preview string.
   static String convertReceipt(
     ReceiptSectionText receipt, {
-    int receiptWidthPx = 384,
+    int? receiptWidthPx,
     int printerDpi = 203,
+    HtmlReceiptStyle style = HtmlReceiptStyle.classic,
   }) {
-    final StringBuffer html = _openDocument(receiptWidthPx: receiptWidthPx);
+    final int effectiveWidthPx = receiptWidthPx ?? style.receiptWidthPx;
+    final StringBuffer html = _openDocument(
+      receiptWidthPx: effectiveWidthPx,
+      style: style,
+    );
 
     for (final ReceiptNode node in receipt.nodes) {
       switch (node) {
@@ -114,7 +120,7 @@ class HtmlConverter {
           final String alignCls = _alignmentClassFromEnum(node.alignment);
           final String mime = _detectImageMimeType(node.bytes);
           final String b64 = base64.encode(node.bytes);
-          final int w = math.min(node.width, receiptWidthPx);
+          final int w = math.min(node.width, effectiveWidthPx);
           html.writeln(
             '<div class="$alignCls">'
             '<img src="data:$mime;base64,$b64" width="$w" alt="Receipt Image"/>'
@@ -123,7 +129,7 @@ class HtmlConverter {
 
         case ReceiptQRNode():
           final String alignCls = _alignmentClassFromEnum(node.alignment);
-          final int px = node.size.clamp(64, math.min(384, receiptWidthPx));
+          final int px = node.size.clamp(64, math.min(384, effectiveWidthPx));
           final String b64 = base64.encode(_generateQRCodePng(node.data, px));
           html.writeln(
             '<div class="$alignCls">'
@@ -134,8 +140,8 @@ class HtmlConverter {
         case ReceiptBarcodeNode():
           final String alignCls = _alignmentClassFromEnum(node.alignment);
           final int w = (node.widthPx != null && node.widthPx! > 0)
-              ? math.min(node.widthPx!, receiptWidthPx)
-              : (receiptWidthPx * 0.75).round();
+              ? math.min(node.widthPx!, effectiveWidthPx)
+              : (effectiveWidthPx * 0.75).round();
           final int h = node.heightPx.clamp(40, 180);
           final String b64 = base64.encode(
             _generateBarcodePng(
@@ -164,10 +170,15 @@ class HtmlConverter {
   /// document.
   static String convertToHtmlReceipt(
     String formattedText, {
-    int receiptWidthPx = 384,
+    int? receiptWidthPx,
     int printerDpi = 203,
+    HtmlReceiptStyle style = HtmlReceiptStyle.classic,
   }) {
-    final StringBuffer html = _openDocument(receiptWidthPx: receiptWidthPx);
+    final int effectiveWidthPx = receiptWidthPx ?? style.receiptWidthPx;
+    final StringBuffer html = _openDocument(
+      receiptWidthPx: effectiveWidthPx,
+      style: style,
+    );
 
     for (final String rawLine in formattedText.split(RegExp(r'\r?\n'))) {
       final String line = rawLine.trim();
@@ -201,11 +212,11 @@ class HtmlConverter {
       if (imgMatch != null) {
         final String alignCls = _alignmentClass(imgMatch.group(1));
         final int width = int.tryParse(imgMatch.group(2) ?? '') ??
-            math.min(200, receiptWidthPx);
+            math.min(200, effectiveWidthPx);
         final String payload = (imgMatch.group(3) ?? '').trim();
         final String? imageTag = _buildImgTagFromPayload(
           payload,
-          width: math.min(width, receiptWidthPx),
+          width: math.min(width, effectiveWidthPx),
         );
         if (imageTag != null) {
           html.writeln('<div class="$alignCls">$imageTag</div>');
@@ -220,7 +231,7 @@ class HtmlConverter {
         final String data = qrMatch.group(3) ?? '';
         final int px = ((mm * printerDpi) / 25.4)
             .round()
-            .clamp(64, math.min(384, receiptWidthPx));
+            .clamp(64, math.min(384, effectiveWidthPx));
         final String b64 = base64.encode(_generateQRCodePng(data, px));
         html.writeln(
           '<div class="$alignCls">'
@@ -242,8 +253,9 @@ class HtmlConverter {
         final double heightMM = double.tryParse(attrs['height'] ?? '') ?? 12.0;
         final bool showText = (attrs['text'] ?? 'below') != 'none';
         final int w = (widthMM != null && widthMM > 0)
-            ? math.min(((widthMM * printerDpi) / 25.4).round(), receiptWidthPx)
-            : (receiptWidthPx * 0.75).round();
+            ? math.min(
+                ((widthMM * printerDpi) / 25.4).round(), effectiveWidthPx)
+            : (effectiveWidthPx * 0.75).round();
         final int h = ((heightMM * printerDpi) / 25.4).round().clamp(40, 180);
         final String b64 = base64.encode(
           _generateBarcodePng(
@@ -295,7 +307,10 @@ class HtmlConverter {
     return _closeDocument(html);
   }
 
-  static StringBuffer _openDocument({required int receiptWidthPx}) {
+  static StringBuffer _openDocument({
+    required int receiptWidthPx,
+    required HtmlReceiptStyle style,
+  }) {
     return StringBuffer()
       ..writeln('<!DOCTYPE html>')
       ..writeln('<html lang="en">')
@@ -305,7 +320,7 @@ class HtmlConverter {
         '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
       )
       ..writeln('<title>Receipt</title>')
-      ..writeln(_buildCss(receiptWidthPx))
+      ..writeln(_buildCss(receiptWidthPx, style))
       ..writeln('</head>')
       ..writeln('<body>')
       ..writeln('<div class="receipt"><div class="container">');
@@ -318,48 +333,49 @@ class HtmlConverter {
     return html.toString();
   }
 
-  static String _buildCss(int receiptWidthPx) => '''
+  static String _buildCss(int receiptWidthPx, HtmlReceiptStyle style) {
+    final String bodyWidthRule =
+        style.fullBleed ? 'width: ${receiptWidthPx}px;' : '';
+    final String receiptMargin = style.fullBleed ? '0' : '16px auto';
+    final String receiptPadding = style.fullBleed ? '0' : '16px';
+    final String containerPadding = style.fullBleed ? '10px 15px' : '4px';
+    final String shadow =
+        style.showCardShadow ? 'box-shadow: 0 2px 10px rgba(0,0,0,0.08);' : '';
+    return '''
 <style>
-  body { background: #eee; font-family: 'Courier New', Courier, monospace; margin: 0; }
+  html, body, p { margin: 0; padding: 0; font-family: ${style.fontFamily}; }
+  html { background: ${style.backgroundColor}; $bodyWidthRule }
+  body { background: ${style.backgroundColor}; color: #000; $bodyWidthRule font-size: ${style.fontSize}; }
   .receipt {
     background: #fff;
     color: #000;
-    margin: 16px auto;
-    padding: 16px;
-    border-radius: 8px;
+    width: ${receiptWidthPx}px;
     max-width: ${receiptWidthPx}px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+    margin: $receiptMargin;
+    padding: $receiptPadding;
+    border-radius: ${style.borderRadiusPx}px;
+    box-sizing: border-box;
+    $shadow
   }
-  .container { padding: 4px; }
-  hr {
-    border: none;
-    border-top: 1.5px dashed #000;
-    margin: 8px 0;
-  }
-  hr.cut-line {
-    border-top: 2px dotted #666;
-    margin: 12px 0;
-  }
+  .container { padding: $containerPadding; box-sizing: border-box; }
+  hr { border: none; border-top: 2px dashed #000; margin: 0.5em 0; }
+  hr.cut-line { border: none; border-top: 2px dotted #666; margin: 12px 0; }
   .text-center { text-align: center; }
   .text-left { text-align: left; }
   .text-right { text-align: right; }
-  .inline-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 8px;
-  }
+  .inline-row { display: flex; justify-content: space-between; align-items: flex-start; width: 100%; gap: 8px; }
   .col-left { flex: 1; }
   .col-right { text-align: right; }
-  .size-small { font-size: 0.85em; }
+  .size-small { font-size: 0.8em; }
   .size-medium { font-size: 1.0em; }
-  .size-large { font-size: 1.25em; }
-  .size-xlarge { font-size: 1.5em; }
+  .size-large { font-size: 1.2em; }
+  .size-xlarge { font-size: 1.6em; }
   .reverse-text { background: #000; color: #fff; padding: 0 4px; }
   img { display: block; margin: 6px auto; max-width: 100%; height: auto; }
-  p, div { line-height: 1.4; font-size: 14px; }
+  div { line-height: 1.35; }
 </style>
 ''';
+  }
 
   static String _alignmentClassFromEnum(ReceiptAlignment alignment) {
     switch (alignment) {

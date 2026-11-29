@@ -39,6 +39,7 @@ class _PrinterHomePageState extends State<PrinterHomePage> {
   final EasyThermalPrinter _printer = EasyThermalPrinter.instance;
 
   bool _isBusy = false;
+  bool _useThermalCardStyle = false;
   PaperSize _paperSize = PaperSize.mm58;
   List<FluetoothDevice> _devices = const <FluetoothDevice>[];
   List<FluetoothDevice> _connectedDevices = const <FluetoothDevice>[];
@@ -245,7 +246,12 @@ class _PrinterHomePageState extends State<PrinterHomePage> {
 
   Future<void> _refreshPreview() async {
     final ReceiptSectionText receipt = await _buildReceipt();
-    final String html = _printer.previewReceiptHtml(receipt);
+    final HtmlReceiptStyle style = _useThermalCardStyle
+        ? HtmlReceiptStyle.thermalCard.copyWith(
+            receiptWidthPx: _paperSize.widthPx(),
+          )
+        : HtmlReceiptStyle.classic;
+    final String html = _printer.previewReceiptHtml(receipt, style: style);
     if (mounted) {
       setState(() => _htmlPreview = html);
     }
@@ -347,6 +353,22 @@ class _PrinterHomePageState extends State<PrinterHomePage> {
                 child: Text(
                   'Live Receipt Preview',
                   style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              IconButton(
+                tooltip: _useThermalCardStyle
+                    ? 'Switch to Classic Full-Bleed Style'
+                    : 'Switch to Thermal Card Style',
+                onPressed: () {
+                  setState(
+                    () => _useThermalCardStyle = !_useThermalCardStyle,
+                  );
+                  unawaited(_refreshPreview());
+                },
+                icon: Icon(
+                  _useThermalCardStyle
+                      ? Icons.crop_free
+                      : Icons.credit_card_outlined,
                 ),
               ),
               SegmentedButton<PaperSize>(
