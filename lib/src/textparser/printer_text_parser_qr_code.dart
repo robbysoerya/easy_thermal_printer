@@ -1,47 +1,55 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
-import 'package:easy_thermal_printer/src/exceptions/exception.dart';
-import 'package:easy_thermal_printer/src/textparser/textparser.dart';
+import '../esc_pos_printer.dart';
+import '../esc_pos_printer_commands.dart';
+import '../exceptions/esc_pos_parser_exception.dart';
+import 'printer_text_parser.dart';
+import 'printer_text_parser_column.dart';
+import 'printer_text_parser_img.dart';
 
 class PrinterTextParserQRCode extends PrinterTextParserImg {
   PrinterTextParserQRCode(
-    PrinterTextParserColumn printerTextParserColumn,
-    String textAlign,
-    HashMap<String, String> qrCodeAttributes,
+    super.printerTextParserColumn,
+    super.textAlign,
+    super.qrCodeAttributes,
     String data,
-  ) : super(printerTextParserColumn, textAlign, qrCodeAttributes,
-            bytes: initConstructor(
-                printerTextParserColumn, qrCodeAttributes, data));
+  ) : super(
+          bytes: _initConstructor(
+            printerTextParserColumn,
+            qrCodeAttributes,
+            data,
+          ),
+        );
 
-  static Uint8List initConstructor(
+  static Uint8List _initConstructor(
     PrinterTextParserColumn printerTextParserColumn,
     HashMap<String, String> qrCodeAttributes,
     String data,
   ) {
-    EscPosPrinter printer =
+    final EscPosPrinter printer =
         printerTextParserColumn.getLine.getTextParser.getPrinter;
-    data = data.trim();
+    final String trimmed = data.trim();
 
     int size = printer.mmToPx(20);
-
     if (qrCodeAttributes.containsKey(PrinterTextParser.attrQRCodeSize)) {
-      String? qrCodeAttribute =
+      final String? qrCodeAttribute =
           qrCodeAttributes[PrinterTextParser.attrQRCodeSize];
       if (qrCodeAttribute == null) {
         throw const EscPosParserException(
-            "Invalid QR code attribute : ${PrinterTextParser.attrQRCodeSize}");
+          'Invalid QR code attribute: ${PrinterTextParser.attrQRCodeSize}',
+        );
       }
       try {
         size = printer.mmToPx(double.parse(qrCodeAttribute));
-      } catch (_) {
-        throw const EscPosParserException(
-            "${"Invalid QR code ${PrinterTextParser.attrQRCodeSize}"} value");
+      } on FormatException catch (error) {
+        throw EscPosParserException(
+          'Invalid QR code ${PrinterTextParser.attrQRCodeSize} value',
+          cause: error,
+        );
       }
     }
 
-    return EscPosPrinterCommands.convertQRCodeToBytes(data, size);
+    return EscPosPrinterCommands.convertQRCodeToBytes(trimmed, size);
   }
 }

@@ -1,12 +1,27 @@
 import 'dart:math' as math;
 
+/// Slice descriptor emitted by [BatchPrintOptions.ranges].
+class BatchSlice {
+  const BatchSlice({
+    required this.start,
+    required this.end,
+    required this.isLast,
+  });
+
+  final int start;
+  final int end;
+  final bool isLast;
+}
+
+/// Controls splitting large receipts into smaller sequential print batches.
 class BatchPrintOptions {
   const BatchPrintOptions(
     int iterations, {
     this.delay = Duration.zero,
     this.feedCount = 0,
     this.useCut = false,
-  })  : _iterations = iterations,
+  })  : assert(iterations > 0, 'iterations must be greater than zero.'),
+        _iterations = iterations,
         _n = null;
 
   const BatchPrintOptions.perNContent(
@@ -14,42 +29,48 @@ class BatchPrintOptions {
     this.delay = Duration.zero,
     this.feedCount = 0,
     this.useCut = false,
-  })  : _n = n,
+  })  : assert(n > 0, 'n must be greater than zero.'),
+        _n = n,
         _iterations = null;
 
   static const BatchPrintOptions full = BatchPrintOptions(1);
 
   final int? _iterations;
-
   final int? _n;
 
-  /// Delay between each print
+  /// Pause awaited between consecutive batches.
   final Duration delay;
 
-  /// Feed count for each print
+  /// Line feed count appended to intermediate batches.
   final int feedCount;
 
-  /// Whether each print should be appended cut command at the end of content
+  /// Whether intermediate batches append a paper cut command.
   final bool useCut;
 
-  /// Returns an iteration generator that generates 3 values (in order):
-  /// - start of batch (int)
-  /// - end of batch (int)
-  /// - whether the batch is the last one (bool)
-  Iterable<List<Object>> getStartEnd(int contentLength) sync* {
-    if (contentLength == 0) {
-      yield const <Object>[0, 0, true];
+  /// Yields non-empty [BatchSlice] ranges covering `[0, contentLength)`.
+  Iterable<BatchSlice> ranges(int contentLength) sync* {
+    if (contentLength <= 0) {
+      yield const BatchSlice(start: 0, end: 0, isLast: true);
       return;
     }
-    final int iterations = _iterations ?? (contentLength / _n!).ceil();
-    final int subListLength = _n ?? (contentLength / iterations).ceil();
+
+    final int chunkSize = _n != null
+        ? math.max(1, _n)
+        : math.max(1, (contentLength / math.max(1, _iterations!)).ceil());
+
     int start = 0;
-    int end = 0;
-    for (int i = 0; i < iterations; i++) {
-      end += subListLength;
-      end = math.min(end, contentLength);
-      yield <Object>[start, end, end == contentLength];
+    while (start < contentLength) {
+      final int end = math.min(start + chunkSize, contentLength);
+      final bool isLast = end >= contentLength;
+      yield BatchSlice(start: start, end: end, isLast: isLast);
       start = end;
+    }
+  }
+
+  /// Legacy generator yielding `[start, end, isLast]` lists.
+  Iterable<List<Object>> getStartEnd(int contentLength) sync* {
+    for (final BatchSlice slice in ranges(contentLength)) {
+      yield <Object>[slice.start, slice.end, slice.isLast];
     }
   }
 }

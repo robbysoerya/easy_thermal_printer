@@ -1,26 +1,32 @@
 import 'receipt_text_size_type.dart';
 import 'receipt_text_style_type.dart';
 
+/// Text style configuration for receipt elements.
 class ReceiptTextStyle {
   const ReceiptTextStyle({
     this.type = ReceiptTextStyleType.normal,
     this.size = ReceiptTextSizeType.medium,
+    this.underline = false,
+    this.reverseColor = false,
     this.useSpan = false,
   });
 
-  /// [type] to define weight of text
-  /// [ReceiptTextStyleType.normal] for normal weight
-  /// [ReceiptTextStyleType.bold] for more weight than normal type
+  /// Weight of text (`normal` or `bold`).
   final ReceiptTextStyleType type;
 
-  /// [size] define size of text,
+  /// Visual size tier (`small`, `medium`, `large`, `extraLarge`).
   final ReceiptTextSizeType size;
 
-  /// [useSpan] used only for condition left right text
+  /// Whether to underline the text.
+  final bool underline;
+
+  /// Whether to print white text on a black background.
+  final bool reverseColor;
+
+  /// Retained for backwards compatibility with v1.x constructors.
   final bool useSpan;
 
-  /// Tag p for normal text, b for bold text and span for left right text
-  /// This getter to get tag of text used
+  /// Tag name used when serializing to DantSu-compatible markup.
   String get textStyleContent {
     switch (type) {
       case ReceiptTextStyleType.normal:
@@ -30,7 +36,7 @@ class ReceiptTextStyle {
     }
   }
 
-  /// This getter to get style of alignment text
+  /// Size attribute used when serializing to DantSu-compatible markup.
   String get textSizeContent {
     switch (size) {
       case ReceiptTextSizeType.small:
@@ -38,9 +44,9 @@ class ReceiptTextStyle {
       case ReceiptTextSizeType.medium:
         return "size='normal'";
       case ReceiptTextSizeType.large:
-        return "size='normal'";
+        return "size='tall'";
       case ReceiptTextSizeType.extraLarge:
-        return "size='wide'";
+        return "size='big'";
     }
   }
 }

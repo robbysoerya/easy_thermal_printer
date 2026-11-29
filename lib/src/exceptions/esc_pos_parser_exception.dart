@@ -1,7 +1,6 @@
-class EscPosParserException implements Exception {
-  final String errorMessage;
-  const EscPosParserException(this.errorMessage);
+import 'easy_thermal_printer_exception.dart';
 
-  @override
-  String toString() => 'EscPosParserException: $errorMessage';
+/// Thrown when formatted receipt markup contains invalid tags or attributes.
+class EscPosParserException extends EasyThermalPrinterException {
+  const EscPosParserException(super.message, {super.cause});
 }

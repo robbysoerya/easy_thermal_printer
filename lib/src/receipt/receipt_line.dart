@@ -1,37 +1,17 @@
-import 'package:easy_thermal_printer/easy_thermal_printer.dart';
-
 class ReceiptLine {
-  ReceiptLine({this.count = 1, this.useDashed = false});
+  const ReceiptLine({
+    this.count = 1,
+    this.useDashed = false,
+    this.charactersPerLine = 32,
+  });
 
-  /// [count] to decide how much line without are used, empty or dashed line
   final int count;
-
-  /// [useDashed] to use empty or dashed line style. Default value is false
   final bool useDashed;
+  final int charactersPerLine;
 
-  /// Get the tag of html, empty line use <br> and dashed line use <hr>
-  /// For loop will generate how much line will printed
   String get content {
-    String concatString = '';
-    for (int i = 0; i < count; i++) {
-      concatString += useDashed ? _dashedLine : _emptyLine;
-    }
-    return concatString;
+    if (count <= 0) return '';
+    final String unit = useDashed ? '[C]${'-' * charactersPerLine}\n' : '[L]\n';
+    return unit * count;
   }
-
-  String get _generateDash {
-    String dash = '';
-    for (int i = 0;
-        i < EasyThermalPrinter.instance.printerNbrCharactersPerLine;
-        i++) {
-      dash += '-';
-    }
-    return dash;
-  }
-
-  /// Tag <hr>
-  String get _dashedLine => '[C]$_generateDash\n';
-
-  /// <br>
-  String get _emptyLine => '[L]\n';
 }

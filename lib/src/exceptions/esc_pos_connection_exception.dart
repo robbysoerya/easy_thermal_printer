@@ -1,7 +1,6 @@
-class EscPosConnectionException implements Exception {
-  final String errorMessage;
-  const EscPosConnectionException(this.errorMessage);
+import 'easy_thermal_printer_exception.dart';
 
-  @override
-  String toString() => 'EscPosConnectionException: $errorMessage';
+/// Thrown when a Bluetooth printer connection or byte transmission fails.
+class EscPosConnectionException extends EasyThermalPrinterException {
+  const EscPosConnectionException(super.message, {super.cause});
 }

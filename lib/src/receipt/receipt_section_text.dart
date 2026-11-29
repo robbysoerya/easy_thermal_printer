@@ -1,66 +1,106 @@
-import 'package:easy_thermal_printer/src/receipt/receipt_barcode.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'collection_style.dart';
-import 'receipt.dart';
+import 'receipt_alignment.dart';
+import 'receipt_barcode.dart';
+import 'receipt_barcode_type.dart';
 import 'receipt_image.dart';
 import 'receipt_line.dart';
+import 'receipt_node.dart';
 import 'receipt_pixel_space.dart';
+import 'receipt_qr.dart';
 import 'receipt_text.dart';
 import 'receipt_text_left_right.dart';
+import 'receipt_text_size_type.dart';
 import 'receipt_text_style.dart';
+import 'receipt_text_style_type.dart';
 
+/// Fluent builder representing a structured thermal receipt document.
+///
+/// Stores typed [ReceiptNode] elements that can be rendered directly to
+/// ESC/POS command bytes (via [EscPosReceiptRenderer]) or HTML preview
+/// markup (via [HtmlConverter.convertReceipt]).
 class ReceiptSectionText {
-  ReceiptSectionText() : _data = <String>[];
+  ReceiptSectionText() : _nodes = <ReceiptNode>[];
 
-  ReceiptSectionText._(this._data);
+  ReceiptSectionText._(List<ReceiptNode> nodes)
+      : _nodes = List<ReceiptNode>.of(nodes);
 
-  final List<String> _data;
+  final List<ReceiptNode> _nodes;
 
-  int get contentLength => _data.length;
+  /// Read-only list of typed receipt AST nodes.
+  List<ReceiptNode> get nodes => List<ReceiptNode>.unmodifiable(_nodes);
 
-  /// Build a page from html, [CollectionStyle.all] is defined CSS inside html
-  /// [_data] will collect all generated tag from model [ReceiptText],
-  /// [ReceiptTextLeftRight] and [ReceiptLine]
-  String getContent([int start = 0, int? end]) {
-    final String data =
-        _data.isNotEmpty ? _data.sublist(start, end).join() : '';
-    return data;
-  }
+  /// Number of logical elements added to this receipt.
+  int get contentLength => _nodes.length;
 
+  /// Whether the receipt contains no elements.
+  bool get isEmpty => _nodes.isEmpty;
+
+  /// Whether the receipt contains at least one element.
+  bool get isNotEmpty => _nodes.isNotEmpty;
+
+  /// Returns a sub-section containing nodes from [start] to [end].
   ReceiptSectionText getSection([int start = 0, int? end]) {
-    if (_data.isEmpty) {
+    if (_nodes.isEmpty || start >= _nodes.length) {
       return ReceiptSectionText();
     }
-    return ReceiptSectionText._(_data.sublist(start, end));
+    final int safeStart = start.clamp(0, _nodes.length);
+    final int safeEnd = (end ?? _nodes.length).clamp(safeStart, _nodes.length);
+    return ReceiptSectionText._(_nodes.sublist(safeStart, safeEnd));
   }
 
-  /// Handler tag of text (p or b) and put inside body html
-  /// This will generate single line text left, center or right
-  /// [text] value of text will print
-  /// [alignment] to set alignment of text
-  /// [style] define normal or bold
-  /// [size] to set size of text small, medium, large or extra large
-  void addText(
+  /// Serializes the receipt (or slice `[start, end)`) into DantSu-compatible
+  /// tagged markup.
+  String getContent([
+    int start = 0,
+    int? end,
+    int charactersPerLine = 32,
+  ]) {
+    if (_nodes.isEmpty || start >= _nodes.length) return '';
+    final int safeStart = start.clamp(0, _nodes.length);
+    final int safeEnd = (end ?? _nodes.length).clamp(safeStart, _nodes.length);
+    final StringBuffer buffer = StringBuffer();
+
+    for (final ReceiptNode node in _nodes.sublist(safeStart, safeEnd)) {
+      buffer.write(_serializeNode(node, charactersPerLine: charactersPerLine));
+    }
+    return buffer.toString();
+  }
+
+  /// Appends a raw [ReceiptNode] directly.
+  ReceiptSectionText addNode(ReceiptNode node) {
+    _nodes.add(node);
+    return this;
+  }
+
+  /// Adds a single-column aligned text line (with automatic word wrapping).
+  ReceiptSectionText addText(
     String text, {
     ReceiptAlignment alignment = ReceiptAlignment.center,
     ReceiptTextStyleType style = ReceiptTextStyleType.normal,
     ReceiptTextSizeType size = ReceiptTextSizeType.medium,
+    bool underline = false,
+    bool reverseColor = false,
   }) {
-    final ReceiptText receiptText = ReceiptText(
-      text,
-      textStyle: ReceiptTextStyle(
-        type: style,
-        size: size,
+    _nodes.add(
+      ReceiptTextNode(
+        text: text,
+        alignment: alignment,
+        textStyle: ReceiptTextStyle(
+          type: style,
+          size: size,
+          underline: underline,
+          reverseColor: reverseColor,
+        ),
       ),
-      alignment: alignment,
     );
-    _data.add(receiptText.content);
+    return this;
   }
 
-  /// Handler tag of text (span or b) and put inside body html
-  /// This will generate left right text with two value input from parameter
-  /// [leftText] and [rightText]
-  void addLeftRightText(
+  /// Adds a left/right key-value row with automatic multi-line wrapping.
+  ReceiptSectionText addLeftRightText(
     String leftText,
     String rightText, {
     String prefixText = '',
@@ -69,75 +109,209 @@ class ReceiptSectionText {
     ReceiptTextSizeType leftSize = ReceiptTextSizeType.medium,
     ReceiptTextSizeType rightSize = ReceiptTextSizeType.medium,
     ReceiptTextStyleType prefixTextStyle = ReceiptTextStyleType.normal,
+    bool leftUnderline = false,
+    bool rightUnderline = false,
     int? maxCharLeftText,
   }) {
-    final ReceiptTextLeftRight leftRightText = ReceiptTextLeftRight(
-      leftText,
-      rightText,
-      maxCharLeftText: maxCharLeftText,
-      leftTextStyle: ReceiptTextStyle(
-        type: leftStyle,
-        useSpan: true,
-        size: leftSize,
-      ),
-      rightTextStyle: ReceiptTextStyle(
-        type: rightStyle,
-        useSpan: true,
-        size: rightSize,
-      ),
-      prefixText: prefixText,
-      prefixTextStyle: ReceiptTextStyle(
-        type: prefixTextStyle,
-        useSpan: true,
-        size: leftSize,
+    _nodes.add(
+      ReceiptLeftRightNode(
+        leftText: leftText,
+        rightText: rightText,
+        prefixText: prefixText,
+        maxCharLeftText: maxCharLeftText,
+        leftStyle: ReceiptTextStyle(
+          type: leftStyle,
+          size: leftSize,
+          underline: leftUnderline,
+          useSpan: true,
+        ),
+        rightStyle: ReceiptTextStyle(
+          type: rightStyle,
+          size: rightSize,
+          underline: rightUnderline,
+          useSpan: true,
+        ),
+        prefixStyle: ReceiptTextStyle(
+          type: prefixTextStyle,
+          size: leftSize,
+          useSpan: true,
+        ),
       ),
     );
-    _data.add(leftRightText.content);
+    return this;
   }
 
-  /// Add new line as empty or dashed line.
-  /// [count] is how much line
-  /// if [useDashed] true line will print as dashed line
-  void addSpacer({int count = 1, bool useDashed = false}) {
-    final ReceiptLine line = ReceiptLine(count: count, useDashed: useDashed);
-    _data.add(line.content);
+  /// Adds a multi-column weighted row (e.g. Qty / Item / Subtotal).
+  ReceiptSectionText addRow(List<ReceiptColumn> columns) {
+    if (columns.isNotEmpty) {
+      _nodes.add(ReceiptRowNode(List<ReceiptColumn>.unmodifiable(columns)));
+    }
+    return this;
   }
 
-  void addSpacerPx([int pixels = 1]) {
-    final ReceiptPixelSpace space = ReceiptPixelSpace(pixels: pixels);
-    _data.add(space.content);
+  /// Adds blank line(s) or horizontal dashed divider(s).
+  ReceiptSectionText addSpacer({int count = 1, bool useDashed = false}) {
+    if (count > 0) {
+      _nodes.add(ReceiptSpacerNode(count: count, useDashed: useDashed));
+    }
+    return this;
   }
 
-  void addImage(
-    String base64, {
-    int width = 120,
+  /// Adds exact vertical dot/pixel spacing (`ESC J` on paper, `div` height in HTML).
+  ReceiptSectionText addSpacerPx([int pixels = 16]) {
+    if (pixels > 0) {
+      _nodes.add(ReceiptPixelSpaceNode(pixels: pixels));
+    }
+    return this;
+  }
+
+  /// Adds a base64-encoded PNG/JPEG image.
+  ReceiptSectionText addImage(
+    String base64Image, {
+    int width = 200,
     ReceiptAlignment alignment = ReceiptAlignment.center,
   }) {
-    final ReceiptImage image = ReceiptImage(
-      base64,
-      width: width,
-      alignment: alignment,
-    );
-    _data.add(image.content);
+    final Uint8List decoded =
+        base64.decode(ReceiptImage.normalizeBase64(base64Image));
+    return addImageBytes(decoded, width: width, alignment: alignment);
   }
 
-  void addQR(String data, {int size = 20}) {
-    final ReceiptQR qr = ReceiptQR(
-      data,
-      size: size,
+  /// Adds raw PNG/JPEG image [bytes] without base64 round-tripping.
+  ReceiptSectionText addImageBytes(
+    Uint8List bytes, {
+    int width = 200,
+    ReceiptAlignment alignment = ReceiptAlignment.center,
+  }) {
+    _nodes.add(
+      ReceiptImageNode(
+        bytes: Uint8List.fromList(bytes),
+        width: width,
+        alignment: alignment,
+      ),
     );
-    _data.add(qr.content);
+    return this;
   }
 
-  void addBarcode(String data, {int size = 20}) {
-    final ReceiptBarcode barcode = ReceiptBarcode(
-      data,
-      size: size,
+  /// Adds a QR code of [size] dots/pixels (defaults to `200`).
+  ReceiptSectionText addQR(
+    String data, {
+    int size = 200,
+    ReceiptAlignment alignment = ReceiptAlignment.center,
+  }) {
+    _nodes.add(
+      ReceiptQRNode(
+        data: data,
+        size: size,
+        alignment: alignment,
+      ),
     );
-    _data.add(barcode.content);
+    return this;
   }
 
-  void addCut() {
-    _data.add("[C]<cut> </cut>\n");
+  /// Adds a 1D barcode.
+  ///
+  /// When [size] (target width in dots/pixels) is omitted, the barcode
+  /// automatically scales to ~70% of the printable paper width.
+  ReceiptSectionText addBarcode(
+    String data, {
+    int? size,
+    int height = 70,
+    ReceiptBarcodeType type = ReceiptBarcodeType.code128,
+    ReceiptAlignment alignment = ReceiptAlignment.center,
+    bool showText = true,
+  }) {
+    _nodes.add(
+      ReceiptBarcodeNode(
+        data: data,
+        type: type,
+        widthPx: size,
+        heightPx: height,
+        alignment: alignment,
+        showText: showText,
+      ),
+    );
+    return this;
+  }
+
+  /// Appends an inline paper cut command.
+  ReceiptSectionText addCut({bool fullCut = false}) {
+    _nodes.add(ReceiptCutNode(fullCut: fullCut));
+    return this;
+  }
+
+  static String _serializeNode(
+    ReceiptNode node, {
+    required int charactersPerLine,
+  }) {
+    switch (node) {
+      case ReceiptTextNode():
+        return ReceiptText(
+          node.text,
+          textStyle: node.textStyle,
+          alignment: node.alignment,
+          maxCharactersPerLine: charactersPerLine,
+        ).content;
+      case ReceiptLeftRightNode():
+        return ReceiptTextLeftRight(
+          node.leftText,
+          node.rightText,
+          leftTextStyle: node.leftStyle,
+          rightTextStyle: node.rightStyle,
+          prefixText: node.prefixText,
+          prefixTextStyle: node.prefixStyle,
+          maxCharLeftText: node.maxCharLeftText,
+          maxCharactersPerLine: charactersPerLine,
+        ).content;
+      case ReceiptRowNode():
+        final StringBuffer rowBuf = StringBuffer();
+        for (final ReceiptColumn col in node.columns) {
+          final String alignTag = CollectionStyle.fromAlignment(col.alignment);
+          final ReceiptTextStyle colStyle = ReceiptTextStyle(
+            type: col.style,
+            size: col.size,
+            underline: col.underline,
+          );
+          String cell = col.text;
+          if (col.underline && cell.isNotEmpty) {
+            cell = '<u>$cell</u>';
+          }
+          rowBuf.write(
+            '$alignTag<${colStyle.textStyleContent} ${colStyle.textSizeContent}>$cell</${colStyle.textStyleContent}>',
+          );
+        }
+        rowBuf.writeln();
+        return rowBuf.toString();
+      case ReceiptSpacerNode():
+        return ReceiptLine(
+          count: node.count,
+          useDashed: node.useDashed,
+          charactersPerLine: charactersPerLine,
+        ).content;
+      case ReceiptPixelSpaceNode():
+        return ReceiptPixelSpace(pixels: node.pixels).content;
+      case ReceiptImageNode():
+        return ReceiptImage(
+          base64.encode(node.bytes),
+          width: node.width,
+          alignment: node.alignment,
+        ).content;
+      case ReceiptQRNode():
+        return ReceiptQR(
+          node.data,
+          size: node.size,
+          alignment: node.alignment,
+        ).content;
+      case ReceiptBarcodeNode():
+        return ReceiptBarcode(
+          node.data,
+          size: node.widthPx,
+          heightPx: node.heightPx,
+          type: node.type,
+          alignment: node.alignment,
+          showText: node.showText,
+        ).content;
+      case ReceiptCutNode():
+        return '[C]<cut></cut>\n';
+    }
   }
 }

@@ -1,52 +1,51 @@
-import 'package:easy_thermal_printer/src/barcode/barcode.dart';
-import 'package:easy_thermal_printer/src/exceptions/exception.dart';
+import '../exceptions/esc_pos_barcode_exception.dart';
+import 'barcode.dart';
 
-class BarcodeNumber extends Barcode {
+/// Base class for fixed-length numeric EAN/UPC barcodes with modulo-10 check
+/// digit calculation.
+abstract class BarcodeNumber extends Barcode {
   BarcodeNumber(
     super.printerSize,
-    super._barcodeType,
+    super.barcodeType,
     super.code,
-    super._textPosition,
+    super.textPosition,
     super.widthMM,
     super.heightMM,
   ) {
-    checkCode();
+    _validateAndComputeCheckDigit();
+    recalculateMetrics();
   }
 
-  void checkCode() {
-    int codeLength = getCodeLength - 1;
-
-    if (code.length < codeLength) {
+  void _validateAndComputeCheckDigit() {
+    final int payloadDigits = codeLength - 1;
+    if (code.length < payloadDigits) {
       throw const EscPosBarcodeException(
-          "Code is too short for the barcode type.");
+        'Code is too short for the selected barcode type.',
+      );
     }
 
     try {
-      String code = this.code.substring(0, codeLength);
-      int totalBarcodeKey = 0;
-      for (int i = 0; i < codeLength; i++) {
-        int pos = codeLength - 1 - i,
-            intCode = int.parse(code.substring(pos, pos + 1), radix: 10);
-        if (i % 2 == 0) {
-          intCode = 3 * intCode;
+      final String prefix = code.substring(0, payloadDigits);
+      int sum = 0;
+      for (int i = 0; i < payloadDigits; i++) {
+        final int pos = payloadDigits - 1 - i;
+        int digit = int.parse(prefix.substring(pos, pos + 1), radix: 10);
+        if (i.isEven) {
+          digit *= 3;
         }
-        totalBarcodeKey += intCode;
+        sum += digit;
       }
 
-      String barcodeKey = (10 - (totalBarcodeKey % 10)).toString();
-      if (barcodeKey.length == 2) {
-        barcodeKey = "0";
-      }
-
-      this.code = code + barcodeKey;
-    } on FormatException catch (_) {
-      throw const EscPosBarcodeException("Invalid barcode number");
+      final int checkDigit = (10 - (sum % 10)) % 10;
+      code = '$prefix$checkDigit';
+    } on FormatException catch (error) {
+      throw EscPosBarcodeException(
+        'Barcode must contain only numeric digits.',
+        cause: error,
+      );
     }
   }
 
   @override
-  int get getCodeLength => getCode.length;
-
-  @override
-  int get getColsCount => getCodeLength * 7 + 11;
+  int get colsCount => codeLength * 7 + 11;
 }
