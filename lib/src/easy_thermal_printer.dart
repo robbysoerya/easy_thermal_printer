@@ -12,6 +12,7 @@ import 'exceptions/esc_pos_connection_exception.dart';
 import 'html/html_converter.dart';
 import 'models/batch_print_options.dart';
 import 'models/connection_status.dart';
+import 'models/html_receipt_style.dart';
 import 'models/paper_size.dart';
 import 'receipt/esc_pos_receipt_renderer.dart';
 import 'receipt/receipt_alignment.dart';
@@ -517,24 +518,30 @@ class EasyThermalPrinter {
   }
 
   /// Renders a structured [ReceiptSectionText] directly into an HTML preview
-  /// document matching the active [paperSize].
-  String previewReceiptHtml(ReceiptSectionText receipt) {
-    return HtmlConverter.convertReceipt(
-      receipt,
-      receiptWidthPx: _paperSize.widthPx(dpi: dpi),
-      printerDpi: dpi,
-    );
-  }
+  /// document styled with [style] (defaults to [HtmlReceiptStyle.classic]).
+  String previewReceiptHtml(
+    ReceiptSectionText receipt, {
+    HtmlReceiptStyle style = HtmlReceiptStyle.classic,
+  }) =>
+      HtmlConverter.convertReceipt(
+        receipt,
+        receiptWidthPx: style.receiptWidthPx,
+        printerDpi: dpi,
+        style: style,
+      );
 
   /// Converts DantSu-compatible tagged [formattedText] into an HTML preview
-  /// document matching the active [paperSize].
-  String convertToHtml(String formattedText) {
-    return HtmlConverter.convertToHtmlReceipt(
-      formattedText,
-      receiptWidthPx: _paperSize.widthPx(dpi: dpi),
-      printerDpi: dpi,
-    );
-  }
+  /// document styled with [style] (defaults to [HtmlReceiptStyle.classic]).
+  String convertToHtml(
+    String formattedText, {
+    HtmlReceiptStyle style = HtmlReceiptStyle.classic,
+  }) =>
+      HtmlConverter.convertToHtmlReceipt(
+        formattedText,
+        receiptWidthPx: style.receiptWidthPx,
+        printerDpi: dpi,
+        style: style,
+      );
 }
 
 /// Convenience re-export of [EscPosPrinterCommands] constants for raw command

@@ -29,7 +29,7 @@ A modern Flutter package for **Bluetooth ESC/POS thermal receipt printing** and 
 
 ```yaml
 dependencies:
-  easy_thermal_printer: ^2.0.0
+  easy_thermal_printer: ^2.1.0
 ```
 
 ### Android
@@ -112,8 +112,14 @@ Future<void> printSampleReceipt() async {
     ..addQR('https://pub.dev/packages/easy_thermal_printer', size: 180)
     ..addText('Thank you!');
 
-  // 5. Generate HTML for live in-app preview (e.g. with flutter_html)
-  final String htmlPreview = printer.previewReceiptHtml(receipt);
+  // 5. Generate HTML for share/download (classic 576px full-bleed by default)
+  final String htmlShare = printer.previewReceiptHtml(receipt);
+
+  // Or render as a monospace thermal-paper card for in-app WebView previews:
+  final String htmlCard = printer.previewReceiptHtml(
+    receipt,
+    style: HtmlReceiptStyle.thermalCard,
+  );
 
   // 6. Print receipt (with optional BLE chunk pacing for small RX buffers)
   await printer.printReceiptText(

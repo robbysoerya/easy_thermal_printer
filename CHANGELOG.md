@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0
+
+- **Features**:
+  - Added `HtmlReceiptStyle` configuration model with built-in `HtmlReceiptStyle.classic` (`576px` full-bleed sans-serif layout for `html_to_image` capture/share) and `HtmlReceiptStyle.thermalCard` (`384px` monospace card preview) presets, plus `copyWith` customization.
+  - Added optional `style` parameter (`default: HtmlReceiptStyle.classic`) to `EasyThermalPrinter.previewReceiptHtml`, `EasyThermalPrinter.convertToHtml`, `HtmlConverter.convertReceipt`, and `HtmlConverter.convertToHtmlReceipt`.
+- **Bug Fixes**:
+  - Restored full-bleed `576px` `html`/`body`/`.receipt` sizing by default so image-capture pipelines (`CaptureStrategy.fitContent()`) render edge-to-edge without outer card margins.
+  - Removed hardcoded `p, div { font-size: 14px; }` CSS rule that was overriding `body` font sizing across `.size-*` (`em`) text tiers.
+
 ## 2.0.0
 
 - **Breaking / Architecture**:

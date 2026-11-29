@@ -3,7 +3,7 @@ description: >
   A modern Flutter package for Bluetooth ESC/POS thermal printing and HTML
   receipt preview on Android and iOS. Supports text styling, columns, images,
   QR codes, and barcodes.
-version: 2.0.0
+version: 2.1.0
 homepage: https://github.com/robbysoerya/easy_thermal_printer
 repository: https://github.com/robbysoerya/easy_thermal_printer
 issue_tracker: https://github.com/robbysoerya/easy_thermal_printer/issues
