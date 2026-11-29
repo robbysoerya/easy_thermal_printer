@@ -1,22 +1,11 @@
-import 'dart:convert';
-
-import 'package:easy_thermal_printer/src/esc_pos_charset_encoding.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
-import 'package:easy_thermal_printer/src/exceptions/esc_pos_encoding_exception.dart';
-import 'package:easy_thermal_printer/src/textparser/printer_text_parser_element.dart';
 import 'package:flutter/foundation.dart';
 
-class PrinterTextParserString implements PrinterTextParserElement {
-  final EscPosPrinter _printer;
-  final String _text;
-  final List<int> _textSize;
-  final List<int> _textColor;
-  final List<int> _textReverseColor;
-  final List<int> _textBold;
-  final List<int> _textUnderline;
-  final List<int> _textDoubleStrike;
+import '../esc_pos_charset_encoding.dart';
+import '../esc_pos_printer.dart';
+import '../esc_pos_printer_commands.dart';
+import 'printer_text_parser_element.dart';
 
+class PrinterTextParserString implements PrinterTextParserElement {
   PrinterTextParserString(
     this._printer,
     this._text,
@@ -28,12 +17,18 @@ class PrinterTextParserString implements PrinterTextParserElement {
     this._textDoubleStrike,
   );
 
+  final EscPosPrinter _printer;
+  final String _text;
+  final List<int> _textSize;
+  final List<int> _textColor;
+  final List<int> _textReverseColor;
+  final List<int> _textBold;
+  final List<int> _textUnderline;
+  final List<int> _textDoubleStrike;
+
   @override
   int length() {
-    EscPosCharsetEncoding? charsetEncoding = _printer.getEncoding;
-
     int coef = 1;
-
     if (listEquals(_textSize, EscPosPrinterCommands.textSizeDoubleWidth) ||
         listEquals(_textSize, EscPosPrinterCommands.textSizeBig)) {
       coef = 2;
@@ -49,16 +44,8 @@ class PrinterTextParserString implements PrinterTextParserElement {
       coef = 7;
     }
 
-    if (charsetEncoding != null) {
-      try {
-        return utf8.encode(_text).length * coef;
-      } catch (e) {
-        throw EscPosEncodingException(
-            'PrinterTextParserString: ${e.toString()}');
-      }
-    }
-
-    return _text.length * coef;
+    final EscPosCharsetEncoding charsetEncoding = _printer.encoding;
+    return charsetEncoding.byteLength(_text) * coef;
   }
 
   @override

@@ -1,7 +1,37 @@
-import 'package:easy_thermal_printer/src/textparser/printer_text_parser.dart';
-import 'package:easy_thermal_printer/src/textparser/printer_text_parser_column.dart';
+import 'printer_text_parser.dart';
+import 'printer_text_parser_column.dart';
 
 class PrinterTextParserLine {
+  PrinterTextParserLine(
+    this.textParser,
+    this.textLine,
+  ) {
+    final int nbrCharactersPerLine = textParser.getPrinter.charactersPerLine;
+    final RegExp pattern = RegExp(PrinterTextParser.getRegexAlignTags());
+    final Iterable<RegExpMatch> matcher = pattern.allMatches(textLine);
+    final List<String> columnsList = <String>[];
+    int lastPosition = 0;
+
+    for (final RegExpMatch match in matcher) {
+      final int startPosition = match.start;
+      if (startPosition > 0) {
+        columnsList.add(textLine.substring(lastPosition, startPosition));
+      }
+      lastPosition = startPosition;
+    }
+    columnsList.add(textLine.substring(lastPosition));
+
+    _nbrColumns = columnsList.length;
+    _nbrCharColumn = (nbrCharactersPerLine / _nbrColumns).floor();
+    _nbrCharForgetted = nbrCharactersPerLine - (_nbrCharColumn * _nbrColumns);
+    _nbrCharColumnExceeded = 0;
+    _columns = List<PrinterTextParserColumn?>.filled(_nbrColumns, null);
+
+    for (int i = 0; i < columnsList.length; i++) {
+      _columns[i] = PrinterTextParserColumn(this, columnsList[i]);
+    }
+  }
+
   final PrinterTextParser textParser;
   final String textLine;
 
@@ -9,44 +39,7 @@ class PrinterTextParserLine {
   int _nbrCharColumn = 0;
   int _nbrCharForgetted = 0;
   int _nbrCharColumnExceeded = 0;
-  List<PrinterTextParserColumn?> _columns = [];
-
-  PrinterTextParserLine(
-    this.textParser,
-    this.textLine,
-  ) {
-    int nbrCharactersPerLine =
-        getTextParser.getPrinter.getPrinterNbrCharactersPerLine;
-
-    String? regexAlignTags = PrinterTextParser.getRegexAlignTags();
-
-    if (regexAlignTags != null) {
-      RegExp pattern = RegExp(regexAlignTags);
-      Iterable<RegExpMatch> matcher = pattern.allMatches(textLine);
-      List<String> columnsList = [];
-      int lastPosition = 0;
-
-      for (RegExpMatch match in matcher) {
-        int startPosition = match.start;
-        if (startPosition > 0) {
-          columnsList.add(textLine.substring(lastPosition, startPosition));
-        }
-        lastPosition = startPosition;
-      }
-      columnsList.add(textLine.substring(lastPosition));
-
-      _nbrColumns = columnsList.length;
-      _nbrCharColumn = (nbrCharactersPerLine / _nbrColumns).floor();
-      _nbrCharForgetted = nbrCharactersPerLine - (_nbrCharColumn * _nbrColumns);
-      _nbrCharColumnExceeded = 0;
-      _columns = List.filled(_nbrColumns, null);
-
-      int i = 0;
-      for (String column in columnsList) {
-        _columns[i++] = PrinterTextParserColumn(this, column);
-      }
-    }
-  }
+  List<PrinterTextParserColumn?> _columns = <PrinterTextParserColumn?>[];
 
   PrinterTextParser get getTextParser => textParser;
 

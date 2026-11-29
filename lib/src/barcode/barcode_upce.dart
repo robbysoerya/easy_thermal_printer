@@ -1,37 +1,49 @@
-import 'package:easy_thermal_printer/src/barcode/barcode.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer_size.dart';
-import 'package:easy_thermal_printer/src/exceptions/esc_pos_barcode_exception.dart';
+import '../esc_pos_printer_commands.dart';
+import '../esc_pos_printer_size.dart';
+import '../exceptions/esc_pos_barcode_exception.dart';
+import 'barcode.dart';
 
+/// UPC-E 6-digit numeric barcode (`GS k 66`).
 class BarcodeUPCE extends Barcode {
-  BarcodeUPCE(EscPosPrinterSize printerSize, String code, double widthMM,
-      double heightMM, int textPosition)
-      : super(printerSize, EscPosPrinterCommands.barcodeTypeUPCE, code,
-            textPosition, widthMM, heightMM) {
-    checkCode();
+  BarcodeUPCE(
+    EscPosPrinterSize printerSize,
+    String code,
+    double widthMM,
+    double heightMM,
+    int textPosition,
+  ) : super(
+          printerSize,
+          EscPosPrinterCommands.barcodeTypeUPCE,
+          code,
+          textPosition,
+          widthMM,
+          heightMM,
+        ) {
+    _validateDigits();
   }
 
   @override
-  int get getCodeLength => 6;
+  int get codeLength => 6;
 
   @override
-  int get getColsCount => getCodeLength * 7 + 16;
+  int get colsCount => codeLength * 7 + 16;
 
-  void checkCode() {
-    int codeLength = getCodeLength;
-
+  void _validateDigits() {
     if (code.length < codeLength) {
       throw const EscPosBarcodeException(
-          "Code is too short for the barcode type.");
+        'Code is too short for UPC-E (expected at least 6 digits).',
+      );
     }
 
-    try {
-      code = code.substring(0, codeLength);
-      for (int i = 0; i < codeLength; i++) {
-        int.tryParse(code.substring(i, i + 1), radix: 10);
+    final String trimmed = code.substring(0, codeLength);
+    for (int i = 0; i < codeLength; i++) {
+      final int unit = trimmed.codeUnitAt(i);
+      if (unit < 0x30 || unit > 0x39) {
+        throw const EscPosBarcodeException(
+          'Invalid UPC-E barcode: must contain only numeric digits.',
+        );
       }
-    } on FormatException catch (_) {
-      throw const EscPosBarcodeException("Invalid barcode number");
     }
+    code = trimmed;
   }
 }

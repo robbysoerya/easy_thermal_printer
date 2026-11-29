@@ -3,53 +3,101 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:image/image.dart';
-import 'package:easy_thermal_printer/easy_thermal_printer.dart';
-import 'package:easy_thermal_printer/src/exceptions/exception.dart';
 
+import '../esc_pos_printer.dart';
+import '../esc_pos_printer_commands.dart';
+import '../esc_pos_printer_size.dart';
+import '../exceptions/esc_pos_parser_exception.dart';
+import '../receipt/receipt_image.dart';
+import 'printer_text_parser.dart';
+import 'printer_text_parser_column.dart';
+import 'printer_text_parser_element.dart';
+
+/// Parses `<img>` elements containing either base64-encoded PNG/JPEG data or
+/// legacy ESC/POS hexadecimal byte strings.
 class PrinterTextParserImg implements PrinterTextParserElement {
-  final int _length = 0;
-  Uint8List _image = Uint8List(0);
-  List<int> _align = [];
-  int size = 0;
-
   PrinterTextParserImg(
     PrinterTextParserColumn printerTextParserColumn,
     String textAlign,
     HashMap<String, String> imageAttributes, {
     String? hexadecimalString,
     Uint8List? bytes,
+    bool useRaster = true,
   }) {
-    Uint8List image = Uint8List(0);
+    final EscPosPrinter printer =
+        printerTextParserColumn.getLine.getTextParser.getPrinter;
 
-    if (hexadecimalString != null) {
-      image = PrinterTextParserImg.hexadecimalStringToBytes(hexadecimalString);
-    }
-
+    Uint8List resolved = Uint8List(0);
     if (bytes != null) {
-      image = bytes;
+      resolved = bytes;
+    } else if (hexadecimalString != null) {
+      final String trimmed = hexadecimalString.trim();
+      if (trimmed.isNotEmpty) {
+        if (_isEscPosHexPayload(trimmed)) {
+          resolved = hexadecimalStringToBytes(trimmed);
+        } else {
+          final String cleanB64 = ReceiptImage.normalizeBase64(trimmed);
+          final Uint8List rawImgBytes;
+          try {
+            rawImgBytes = base64.decode(cleanB64);
+          } on FormatException catch (error) {
+            throw EscPosParserException(
+              'Invalid image payload in <img> tag.',
+              cause: error,
+            );
+          }
+          final Image? decoded = decodeImage(rawImgBytes);
+          if (decoded == null) {
+            throw const EscPosParserException(
+              'Failed to decode base64 image in <img> tag.',
+            );
+          }
+          final int? attrWidth = int.tryParse(
+              imageAttributes[PrinterTextParser.attrImageWidth] ?? '');
+          resolved = printer.imageToBytes(
+            decoded,
+            false,
+            attrWidth,
+            useRaster,
+          );
+        }
+      }
     }
 
-    _align = EscPosPrinterCommands.textAlignLeft;
-    switch (textAlign) {
-      case PrinterTextParser.tagsAlignCenter:
-        _align = EscPosPrinterCommands.textAlignCenter;
-        break;
-      case PrinterTextParser.tagsAlignRight:
-        _align = EscPosPrinterCommands.textAlignRight;
-        break;
-    }
-    _image = image;
+    _align = switch (textAlign) {
+      PrinterTextParser.tagsAlignCenter =>
+        EscPosPrinterCommands.textAlignCenter,
+      PrinterTextParser.tagsAlignRight => EscPosPrinterCommands.textAlignRight,
+      _ => EscPosPrinterCommands.textAlignLeft,
+    };
+    _image = resolved;
+  }
+
+  static final RegExp _hexRegex = RegExp(r'^[0-9a-fA-F]+$');
+
+  final int _length = 0;
+  late final Uint8List _image;
+  late final List<int> _align;
+  int size = 0;
+
+  static bool _isEscPosHexPayload(String value) {
+    return value.length.isEven &&
+        (value.startsWith('1b') ||
+            value.startsWith('1B') ||
+            value.startsWith('1d') ||
+            value.startsWith('1D')) &&
+        _hexRegex.hasMatch(value);
   }
 
   static String imageToHexadecimalString(
     EscPosPrinterSize printerSize,
     Image image,
     bool gradient,
-    int size,
-  ) {
-    final rescaledImage = copyResize(image, width: size);
-    return PrinterTextParserImg.bytesToHexadecimalString(
-      printerSize.imageToBytes(rescaledImage, gradient, size),
+    int size, {
+    bool useRaster = true,
+  }) {
+    return bytesToHexadecimalString(
+      printerSize.imageToBytes(image, gradient, size, useRaster),
     );
   }
 
@@ -57,30 +105,31 @@ class PrinterTextParserImg implements PrinterTextParserElement {
     EscPosPrinterSize printerSize,
     String base64Image,
     bool gradient,
-    int size,
-  ) {
-    final Image? image = decodeImage(base64.decode(base64Image));
-    if (image == null) {
+    int size, {
+    bool useRaster = true,
+  }) {
+    final Image? decoded =
+        decodeImage(base64.decode(ReceiptImage.normalizeBase64(base64Image)));
+    if (decoded == null) {
       throw const EscPosParserException('Failed to parse base64 to image');
     }
-    return PrinterTextParserImg.bytesToHexadecimalString(
-      printerSize.imageToBytes(copyResize(image, width: size), gradient, size),
+    return bytesToHexadecimalString(
+      printerSize.imageToBytes(decoded, gradient, size, useRaster),
     );
   }
 
   static String bytesToHexadecimalString(List<int> bytes) {
-    StringBuffer imageHexString = StringBuffer();
-    for (int aByte in bytes) {
-      String hexString = (aByte & 0xFF).toRadixString(16).padLeft(2, '0');
-      imageHexString.write(hexString);
+    final StringBuffer imageHexString = StringBuffer();
+    for (final int aByte in bytes) {
+      imageHexString.write((aByte & 0xFF).toRadixString(16).padLeft(2, '0'));
     }
     return imageHexString.toString();
   }
 
   static Uint8List hexadecimalStringToBytes(String hexString) {
-    Uint8List bytes = Uint8List(hexString.length ~/ 2);
+    final Uint8List bytes = Uint8List(hexString.length ~/ 2);
     for (int i = 0; i < bytes.length; i++) {
-      int pos = i * 2;
+      final int pos = i * 2;
       bytes[i] = int.parse(hexString.substring(pos, pos + 2), radix: 16);
     }
     return bytes;
@@ -92,9 +141,9 @@ class PrinterTextParserImg implements PrinterTextParserElement {
   @override
   PrinterTextParserImg print(EscPosPrinterCommands printerSocket) {
     printerSocket
-        .setAlign(Uint8List.fromList(_align))
-        .printImage(_image)
-        .setAlign(Uint8List.fromList(EscPosPrinterCommands.textAlignLeft));
+      ..setAlign(_align)
+      ..printImage(_image)
+      ..setAlign(EscPosPrinterCommands.textAlignLeft);
     return this;
   }
 }

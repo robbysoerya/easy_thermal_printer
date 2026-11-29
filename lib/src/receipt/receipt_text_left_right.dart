@@ -1,29 +1,19 @@
-import 'dart:math';
+import 'dart:math' as math;
 
-import 'package:easy_thermal_printer/src/easy_thermal_printer.dart';
-import 'package:easy_thermal_printer/src/extensions/string_extension.dart';
-
+import '../extensions/string_extension.dart';
 import 'receipt_text_style.dart';
 import 'receipt_text_style_type.dart';
 
 class ReceiptTextLeftRight {
-  ReceiptTextLeftRight(
+  const ReceiptTextLeftRight(
     this.leftText,
     this.rightText, {
-    this.leftTextStyle = const ReceiptTextStyle(
-      type: ReceiptTextStyleType.normal,
-      useSpan: true,
-    ),
-    this.rightTextStyle = const ReceiptTextStyle(
-      type: ReceiptTextStyleType.normal,
-      useSpan: true,
-    ),
+    this.leftTextStyle = const ReceiptTextStyle(useSpan: true),
+    this.rightTextStyle = const ReceiptTextStyle(useSpan: true),
     this.prefixText = '',
-    this.prefixTextStyle = const ReceiptTextStyle(
-      type: ReceiptTextStyleType.normal,
-      useSpan: true,
-    ),
+    this.prefixTextStyle = const ReceiptTextStyle(useSpan: true),
     this.maxCharLeftText,
+    this.maxCharactersPerLine = 32,
   });
 
   final String leftText;
@@ -33,6 +23,7 @@ class ReceiptTextLeftRight {
   final String prefixText;
   final ReceiptTextStyle prefixTextStyle;
   final int? maxCharLeftText;
+  final int maxCharactersPerLine;
 
   String _formattedLine(
     String label,
@@ -41,49 +32,48 @@ class ReceiptTextLeftRight {
     int index = 0,
     bool useNewLine = false,
   }) {
+    String working = text;
     if (prefixText.isNotEmpty && label == 'L' && index == 0) {
       if (prefixTextStyle.type == ReceiptTextStyleType.bold) {
-        text = '<b>$prefixText</b>$text';
+        working = '<b>$prefixText</b>$working';
       } else {
-        text = prefixText + text;
+        working = '$prefixText$working';
       }
     } else if (prefixText.isNotEmpty && label == 'L') {
-      // 32 is ASCII for space
-      final spaces = String.fromCharCode(32) * prefixText.length;
-      text = spaces + text;
+      working = '${' ' * prefixText.length}$working';
     }
-    return '[$label]<${textStyle.textStyleContent} ${textStyle.textSizeContent}>$text</${textStyle.textStyleContent}>${useNewLine ? '\n' : ''}';
+    if (textStyle.underline && working.isNotEmpty) {
+      working = '<u>$working</u>';
+    }
+    final String colorAttr = textStyle.reverseColor ? " color='bg-black'" : '';
+    return '[$label]<${textStyle.textStyleContent} ${textStyle.textSizeContent}$colorAttr>$working</${textStyle.textStyleContent}>${useNewLine ? '\n' : ''}';
   }
 
   String get content {
-    final int maxCharLine =
-        EasyThermalPrinter.instance.printerNbrCharactersPerLine;
-    final int maxCharColumn =
-        maxCharLine - (maxCharLeftText ?? (maxCharLine ~/ 2)) - 1;
-    final leftMultiLine = leftText.splitByLength(
-      maxCharLeftText ?? maxCharColumn,
+    final int leftBudget = (maxCharLeftText != null &&
+            maxCharLeftText! > 0 &&
+            maxCharLeftText! < maxCharactersPerLine - 1)
+        ? maxCharLeftText!
+        : (maxCharactersPerLine ~/ 2);
+    final int rightBudget = math.max(1, maxCharactersPerLine - leftBudget - 1);
+
+    final List<String> leftLines = leftText.splitByLength(
+      leftBudget,
       numSpace: prefixText.length,
     );
+    final List<String> rightLines = rightText.splitByLength(rightBudget);
+    final int maxLines = math.max(leftLines.length, rightLines.length);
 
-    final rightMultiLine = rightText.splitByLength(maxCharColumn);
-    final maxLine = max(leftMultiLine.length, rightMultiLine.length);
-
-    StringBuffer stringBuffer = StringBuffer();
-
-    for (int i = 0; i < maxLine; i++) {
-      final leftLine = i < leftMultiLine.length
-          ? _formattedLine('L', leftMultiLine[i], leftTextStyle, index: i)
-          : _formattedLine('L', '', leftTextStyle, index: i);
-
-      final rightLine = i < rightMultiLine.length
-          ? _formattedLine('R', rightMultiLine[i], rightTextStyle,
-              useNewLine: true)
-          : _formattedLine('R', '', rightTextStyle, useNewLine: true);
-
-      stringBuffer.write(leftLine);
-      stringBuffer.write(rightLine);
+    final StringBuffer buffer = StringBuffer();
+    for (int i = 0; i < maxLines; i++) {
+      final String left = i < leftLines.length ? leftLines[i] : '';
+      final String right = i < rightLines.length ? rightLines[i] : '';
+      buffer
+        ..write(_formattedLine('L', left, leftTextStyle, index: i))
+        ..write(
+          _formattedLine('R', right, rightTextStyle, useNewLine: true),
+        );
     }
-
-    return stringBuffer.toString();
+    return buffer.toString();
   }
 }

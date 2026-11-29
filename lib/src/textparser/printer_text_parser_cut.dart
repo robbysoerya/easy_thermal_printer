@@ -1,4 +1,5 @@
-import 'package:easy_thermal_printer/easy_thermal_printer.dart';
+import '../esc_pos_printer_commands.dart';
+import 'printer_text_parser_element.dart';
 
 class PrinterTextParserCut implements PrinterTextParserElement {
   @override
@@ -7,7 +8,7 @@ class PrinterTextParserCut implements PrinterTextParserElement {
   @override
   PrinterTextParserCut print(EscPosPrinterCommands printerSocket) {
     printerSocket
-      ..feedPaper(2)
+      ..feedLines(2)
       ..cutPaper();
     return this;
   }

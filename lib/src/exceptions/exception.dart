@@ -1,3 +1,4 @@
+export 'easy_thermal_printer_exception.dart';
 export 'esc_pos_barcode_exception.dart';
 export 'esc_pos_connection_exception.dart';
 export 'esc_pos_encoding_exception.dart';

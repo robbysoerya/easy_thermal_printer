@@ -1,21 +1,23 @@
-import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
-import 'package:easy_thermal_printer/src/textparser/printer_text_parser_line.dart';
+import '../esc_pos_printer.dart';
+import '../esc_pos_printer_commands.dart';
+import 'printer_text_parser_line.dart';
 
 class PrinterTextParser {
+  PrinterTextParser(this._printer);
+
   static const String tagsAlignLeft = 'L';
   static const String tagsAlignCenter = 'C';
   static const String tagsAlignRight = 'R';
   static const List<String> tagsAlign = <String>[
-    PrinterTextParser.tagsAlignLeft,
-    PrinterTextParser.tagsAlignCenter,
-    PrinterTextParser.tagsAlignRight,
+    tagsAlignLeft,
+    tagsAlignCenter,
+    tagsAlignRight,
   ];
   static const String tagsImage = 'img';
   static const String tagsBarcode = 'barcode';
   static const String tagsQRCode = 'qrcode';
-
   static const String tagsCut = 'cut';
+  static const String tagsSpacer = 'spacer';
 
   static const String attrBarcodeWidth = 'width';
   static const String attrBarcodeHeight = 'height';
@@ -34,9 +36,9 @@ class PrinterTextParser {
   static const String tagsFormatTextBold = 'b';
   static const String tagsFormatTextUnderline = 'u';
   static const List<String> tagsFormatText = <String>[
-    PrinterTextParser.tagsFormatTextFont,
-    PrinterTextParser.tagsFormatTextBold,
-    PrinterTextParser.tagsFormatTextUnderline,
+    tagsFormatTextFont,
+    tagsFormatTextBold,
+    tagsFormatTextUnderline,
   ];
 
   static const String attrFormatTextUnderlineType = 'type';
@@ -62,69 +64,50 @@ class PrinterTextParser {
 
   static const String attrQRCodeSize = 'size';
   static const String attrImageWidth = 'width';
+  static const String attrSpacerPx = 'px';
 
   static String? _regexAlignTags;
 
-  static String? getRegexAlignTags() {
-    if (PrinterTextParser._regexAlignTags == null) {
-      StringBuffer regexAlignTags = StringBuffer();
-      for (int i = 0; i < PrinterTextParser.tagsAlign.length; i++) {
-        regexAlignTags
-          ..write("|\\[")
-          ..write(PrinterTextParser.tagsAlign[i])
-          ..write("\\]");
-      }
-      PrinterTextParser._regexAlignTags =
-          regexAlignTags.toString().substring(1);
-      return PrinterTextParser._regexAlignTags;
-    }
-    return PrinterTextParser._regexAlignTags;
+  static String getRegexAlignTags() {
+    final String? cached = _regexAlignTags;
+    if (cached != null) return cached;
+
+    final String built = tagsAlign.map((String tag) => '\\[$tag\\]').join('|');
+    _regexAlignTags = built;
+    return built;
   }
 
   static bool isTagTextFormat(String tagName) {
-    if (tagName.startsWith('/')) {
-      tagName = tagName.substring(1);
-    }
-
-    for (String tag in PrinterTextParser.tagsFormatText) {
-      if (tag == tagName) {
-        return true;
-      }
-    }
-    return false;
+    final String normalized =
+        tagName.startsWith('/') ? tagName.substring(1) : tagName;
+    return tagsFormatText.contains(normalized);
   }
 
   static List<List<int>> arrayByteDropLast(List<List<int>> arr) {
-    if (arr.isEmpty) {
-      return arr;
-    }
-
-    List<List<int>> newArr = List.filled(arr.length - 1, []);
-    newArr.setRange(0, newArr.length, arr, 0);
-    return newArr;
+    if (arr.isEmpty) return arr;
+    return arr.sublist(0, arr.length - 1);
   }
 
   static List<List<int>> arrayBytePush(List<List<int>> arr, List<int> add) {
-    List<List<int>> newArr = List.filled(arr.length + 1, []);
-    newArr.setRange(0, arr.length, arr, 0);
-    newArr[arr.length] = add;
-    return newArr;
+    return <List<int>>[...arr, add];
   }
 
   final EscPosPrinter _printer;
-  List<List<int>> textSize = [EscPosPrinterCommands.textSizeNormal];
-  List<List<int>> textColor = [EscPosPrinterCommands.textColorBlack];
-  List<List<int>> textReverseColor = [
-    EscPosPrinterCommands.textColorReverseOff
+  List<List<int>> textSize = <List<int>>[EscPosPrinterCommands.textSizeNormal];
+  List<List<int>> textColor = <List<int>>[EscPosPrinterCommands.textColorBlack];
+  List<List<int>> textReverseColor = <List<int>>[
+    EscPosPrinterCommands.textColorReverseOff,
   ];
-  List<List<int>> textBold = [EscPosPrinterCommands.textWeightNormal];
-  List<List<int>> textUnderline = [EscPosPrinterCommands.textUnderlineOff];
-  List<List<int>> textDoubleStrike = [
-    EscPosPrinterCommands.textDoubleStrikeOff
+  List<List<int>> textBold = <List<int>>[
+    EscPosPrinterCommands.textWeightNormal,
+  ];
+  List<List<int>> textUnderline = <List<int>>[
+    EscPosPrinterCommands.textUnderlineOff,
+  ];
+  List<List<int>> textDoubleStrike = <List<int>>[
+    EscPosPrinterCommands.textDoubleStrikeOff,
   ];
   String _text = '';
-
-  PrinterTextParser(this._printer);
 
   EscPosPrinter get getPrinter => _printer;
 
@@ -133,90 +116,86 @@ class PrinterTextParser {
     return this;
   }
 
-  List<int> get getLastTextSize => textSize[textSize.length - 1];
+  List<int> get getLastTextSize => textSize.last;
 
   void addTextSize(List<int> newTextSize) {
-    textSize = PrinterTextParser.arrayBytePush(textSize, newTextSize);
+    textSize = arrayBytePush(textSize, newTextSize);
   }
 
   void dropLastTextSize() {
     if (textSize.length > 1) {
-      textSize = PrinterTextParser.arrayByteDropLast(textSize);
+      textSize = arrayByteDropLast(textSize);
     }
   }
 
-  List<int> get getLastTextColor => textColor[textColor.length - 1];
+  List<int> get getLastTextColor => textColor.last;
 
   void addTextColor(List<int> newTextColor) {
-    textColor = PrinterTextParser.arrayBytePush(textColor, newTextColor);
+    textColor = arrayBytePush(textColor, newTextColor);
   }
 
   void dropLastTextColor() {
     if (textColor.length > 1) {
-      textColor = PrinterTextParser.arrayByteDropLast(textColor);
+      textColor = arrayByteDropLast(textColor);
     }
   }
 
-  List<int> get getLastTextReverseColor =>
-      textReverseColor[textReverseColor.length - 1];
+  List<int> get getLastTextReverseColor => textReverseColor.last;
 
   void addTextReverseColor(List<int> newTextReverseColor) {
-    textReverseColor =
-        PrinterTextParser.arrayBytePush(textReverseColor, newTextReverseColor);
+    textReverseColor = arrayBytePush(textReverseColor, newTextReverseColor);
   }
 
   void dropLastTextReverseColor() {
     if (textReverseColor.length > 1) {
-      textReverseColor = PrinterTextParser.arrayByteDropLast(textReverseColor);
+      textReverseColor = arrayByteDropLast(textReverseColor);
     }
   }
 
-  List<int> get getLastTextBold => textBold[textBold.length - 1];
+  List<int> get getLastTextBold => textBold.last;
 
   void addTextBold(List<int> newTextBold) {
-    textBold = PrinterTextParser.arrayBytePush(textBold, newTextBold);
+    textBold = arrayBytePush(textBold, newTextBold);
   }
 
   void dropLastTextBold() {
     if (textBold.length > 1) {
-      textBold = PrinterTextParser.arrayByteDropLast(textBold);
+      textBold = arrayByteDropLast(textBold);
     }
   }
 
-  List<int> get getLastTextUnderline => textUnderline[textUnderline.length - 1];
+  List<int> get getLastTextUnderline => textUnderline.last;
 
   void addTextUnderline(List<int> newTextUnderline) {
-    textUnderline =
-        PrinterTextParser.arrayBytePush(textUnderline, newTextUnderline);
+    textUnderline = arrayBytePush(textUnderline, newTextUnderline);
   }
 
   void dropLastTextUnderline() {
     if (textUnderline.length > 1) {
-      textUnderline = PrinterTextParser.arrayByteDropLast(textUnderline);
+      textUnderline = arrayByteDropLast(textUnderline);
     }
   }
 
-  List<int> get getLastTextDoubleStrike =>
-      textDoubleStrike[textDoubleStrike.length - 1];
+  List<int> get getLastTextDoubleStrike => textDoubleStrike.last;
 
   void addTextDoubleStrike(List<int> newTextDoubleStrike) {
-    textDoubleStrike =
-        PrinterTextParser.arrayBytePush(textDoubleStrike, newTextDoubleStrike);
+    textDoubleStrike = arrayBytePush(textDoubleStrike, newTextDoubleStrike);
   }
 
   void dropLastTextDoubleStrike() {
     if (textDoubleStrike.length > 1) {
-      textDoubleStrike = PrinterTextParser.arrayByteDropLast(textDoubleStrike);
+      textDoubleStrike = arrayByteDropLast(textDoubleStrike);
     }
   }
 
   List<PrinterTextParserLine?> parse() {
-    List<String> stringLines = _text.split(RegExp(r'\n|\r\n'));
-    List<PrinterTextParserLine?> lines = List.filled(stringLines.length, null);
-    int i = 0;
-    for (String line in stringLines) {
-      lines[i++] = PrinterTextParserLine(this, line);
+    final List<String> stringLines = _text.split(RegExp(r'\r?\n'));
+    // Avoid trailing extra blank line when markup ends with '\n'.
+    if (stringLines.length > 1 && stringLines.last.isEmpty) {
+      stringLines.removeLast();
     }
-    return lines;
+    return <PrinterTextParserLine?>[
+      for (final String line in stringLines) PrinterTextParserLine(this, line),
+    ];
   }
 }

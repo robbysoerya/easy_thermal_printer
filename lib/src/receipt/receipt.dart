@@ -1,5 +1,16 @@
+export 'collection_style.dart';
+export 'esc_pos_receipt_renderer.dart';
 export 'receipt_alignment.dart';
+export 'receipt_barcode.dart';
+export 'receipt_barcode_type.dart';
+export 'receipt_image.dart';
+export 'receipt_line.dart';
+export 'receipt_node.dart';
+export 'receipt_pixel_space.dart';
 export 'receipt_qr.dart';
 export 'receipt_section_text.dart';
+export 'receipt_text.dart';
+export 'receipt_text_left_right.dart';
 export 'receipt_text_size_type.dart';
+export 'receipt_text_style.dart';
 export 'receipt_text_style_type.dart';

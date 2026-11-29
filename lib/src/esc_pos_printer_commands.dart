@@ -1,22 +1,87 @@
-import 'dart:convert';
-import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
-import 'package:easy_thermal_printer/src/barcode/barcode.dart';
-import 'package:easy_thermal_printer/src/esc_pos_charset_encoding.dart';
+import 'package:barcode/barcode.dart' as bc;
+import 'package:barcode_image/barcode_image.dart' as bc_img;
 import 'package:flutter/foundation.dart';
-import 'package:image/image.dart';
-import 'package:zxing_lib/common.dart';
-import 'package:zxing_lib/qrcode.dart' as qr;
-import 'package:zxing_lib/zxing.dart';
+import 'package:image/image.dart' as img;
 
+import 'barcode/barcode.dart';
 import 'connection/device_connection.dart';
+import 'esc_pos_charset_encoding.dart';
 import 'exceptions/esc_pos_barcode_exception.dart';
 import 'exceptions/esc_pos_encoding_exception.dart';
+import 'exceptions/esc_pos_parser_exception.dart';
 
+/// Payload passed to [compute] for background isolate image rasterization.
+class _RasterizePayload {
+  const _RasterizePayload({
+    required this.encodedImageBytes,
+    required this.maxWidthPx,
+    required this.targetWidthPx,
+    required this.useRaster,
+    required this.dither,
+    required this.threshold,
+  });
+
+  final Uint8List encodedImageBytes;
+  final int maxWidthPx;
+  final int? targetWidthPx;
+  final bool useRaster;
+  final bool dither;
+  final int threshold;
+}
+
+Uint8List _rasterizeInBackground(_RasterizePayload payload) {
+  final img.Image? decoded = img.decodeImage(payload.encodedImageBytes);
+  if (decoded == null) {
+    throw const EscPosParserException('Failed to decode image bytes.');
+  }
+
+  img.Image working = decoded;
+  final int desiredWidth =
+      (payload.targetWidthPx != null && payload.targetWidthPx! > 0)
+          ? math.min(payload.targetWidthPx!, payload.maxWidthPx)
+          : math.min(working.width, payload.maxWidthPx);
+
+  if (desiredWidth > 0 && working.width != desiredWidth) {
+    final int scaledHeight =
+        math.max(1, (working.height * desiredWidth / working.width).round());
+    working = img.copyResize(
+      working,
+      width: desiredWidth,
+      height: scaledHeight,
+    );
+  }
+
+  if (payload.useRaster) {
+    return EscPosPrinterCommands.imageToRasterBytes(
+      working,
+      dither: payload.dither,
+      threshold: payload.threshold,
+    );
+  }
+  return Uint8List.fromList(
+    EscPosPrinterCommands.imageToBytes(
+      working,
+      threshold: payload.threshold,
+    ),
+  );
+}
+
+/// Low-level ESC/POS command builder writing directly into a [DeviceConnection].
 class EscPosPrinterCommands {
+  EscPosPrinterCommands(
+    this._printerConnection, [
+    EscPosCharsetEncoding? charsetEncoding,
+  ]) : _charsetEncoding = charsetEncoding ?? EscPosCharsetEncoding.windows1252;
+
   static const int lF = 0x0A;
 
   static const List<int> resetPrinter = <int>[0x1B, 0x40];
+
+  static const List<int> fontA = <int>[0x1B, 0x4D, 0x00];
+  static const List<int> fontB = <int>[0x1B, 0x4D, 0x01];
 
   static const List<int> textAlignLeft = <int>[0x1B, 0x61, 0x00];
   static const List<int> textAlignCenter = <int>[0x1B, 0x61, 0x01];
@@ -25,10 +90,10 @@ class EscPosPrinterCommands {
   static const List<int> textWeightNormal = <int>[0x1B, 0x45, 0x00];
   static const List<int> textWeightBold = <int>[0x1B, 0x45, 0x01];
 
-  static const List<int> lineSpacing16 = <int>[0x1b, 0x33, 0x10];
-  static const List<int> lineSpacing24 = <int>[0x1b, 0x33, 0x18];
-  static const List<int> lineSpacing30 = <int>[0x1b, 0x33, 0x1e];
-  static const List<int> resetLineSpacing = <int>[0x1b, 0x32];
+  static const List<int> lineSpacing16 = <int>[0x1B, 0x33, 0x10];
+  static const List<int> lineSpacing24 = <int>[0x1B, 0x33, 0x18];
+  static const List<int> lineSpacing30 = <int>[0x1B, 0x33, 0x1E];
+  static const List<int> resetLineSpacing = <int>[0x1B, 0x32];
 
   static const List<int> textSizeNormal = <int>[0x1D, 0x21, 0x00];
   static const List<int> textSizeDoubleHeight = <int>[0x1D, 0x21, 0x01];
@@ -67,201 +132,10 @@ class EscPosPrinterCommands {
   static const int qrCode2 = 50;
 
   final DeviceConnection _printerConnection;
-  late final EscPosCharsetEncoding _charsetEncoding;
+  final EscPosCharsetEncoding _charsetEncoding;
 
-  /// Create constructor of EscPosPrinterCommands
-  /// @param [_printerConnection] an instance of a class which implement DeviceConnection
-
-  EscPosPrinterCommands(
-      this._printerConnection, EscPosCharsetEncoding? charsetEncoding) {
-    _charsetEncoding =
-        charsetEncoding ?? EscPosCharsetEncoding("windows-1252", 16);
-  }
-
-  static Uint8List convertQRCodeToBytes(String data, int size) {
-    qr.QRCodeWriter writer = qr.QRCodeWriter();
-    BitMatrix matrix;
-
-    size = size > 384 ? 384 : size;
-
-    try {
-      matrix = writer.encode(
-        data,
-        BarcodeFormat.qrCode,
-        size,
-        size,
-        EncodeHint(
-          characterSet: "ISO-8859-1",
-          errorCorrectionLevel: qr.ErrorCorrectionLevel.L,
-          margin: Platform.isIOS ? null : 1,
-        ),
-      );
-    } catch (e) {
-      throw const EscPosBarcodeException("Unable to encode QR code");
-    }
-
-    Image image = Image(
-      width: size,
-      height: size,
-    );
-    for (int x = 0; x < size; x++) {
-      for (int y = 0; y < size; y++) {
-        //-16777216 is black -1 is white
-        image.setPixel(
-          x,
-          y,
-          matrix.get(x, y) ? ColorRgb8(0, 0, 0) : ColorRgb8(255, 255, 255),
-        );
-      }
-    }
-
-    return Uint8List.fromList(imageToBytes(image));
-  }
-
-  static List<int> imageToBytes(Image imageSrc) {
-    List<int> bytes = [];
-
-    final Image image = Image.from(imageSrc);
-
-    invert(image);
-    flip(image, direction: FlipDirection.horizontal);
-    final Image imageRotated = copyRotate(image, angle: 270);
-
-    // height vertical density use 1 for low
-    const int lineHeight = 3;
-    final List<List<int>> blobs = _toColumnFormat(imageRotated, lineHeight * 8);
-
-    // Compress according to line density
-    // Line height contains 8 or 24 pixels of src image
-    // Each blobs[i] contains greyscale bytes [0-255]
-    // const int pxPerLine = 24 ~/ lineHeight;
-    for (int blobInd = 0; blobInd < blobs.length; blobInd++) {
-      blobs[blobInd] = _packBitsIntoBytes(blobs[blobInd]);
-    }
-
-    final int heightPx = imageRotated.height;
-
-    // set high density, use 0 for low density
-    const int densityByte = 33;
-    final List<int> header = [0x1B, 0x2A];
-    header.add(densityByte);
-    header.addAll(_intLowHigh(heightPx, 2));
-
-    // Adjust line spacing (for 16-unit line feeds): ESC 3 0x10 (HEX: 0x1b 0x33 0x10)
-    bytes += resetLineSpacing;
-    bytes += lineSpacing16;
-    for (int i = 0; i < blobs.length; ++i) {
-      bytes += List.from(header)
-        ..addAll(blobs[i])
-        ..addAll('\n'.codeUnits);
-    }
-    // Reset line spacing: ESC 2 (HEX: 0x1b 0x32)
-    bytes += resetLineSpacing;
-
-    return bytes;
-  }
-
-  /// Generate multiple bytes for a number: In lower and higher parts, or more parts as needed.
-  ///
-  /// [value] Input number
-  /// [bytesNb] The number of bytes to output (1 - 4)
-  static List<int> _intLowHigh(int value, int bytesNb) {
-    final dynamic maxInput = 256 << (bytesNb * 8) - 1;
-
-    if (bytesNb < 1 || bytesNb > 4) {
-      throw Exception('Can only output 1-4 bytes');
-    }
-    if (value < 0 || value > maxInput) {
-      throw Exception(
-          'Number is too large. Can only output up to $maxInput in $bytesNb bytes');
-    }
-
-    final List<int> res = <int>[];
-    int buf = value;
-    for (int i = 0; i < bytesNb; ++i) {
-      res.add(buf % 256);
-      buf = buf ~/ 256;
-    }
-    return res;
-  }
-
-  static List<int> _packBitsIntoBytes(List<int> bytes) {
-    const pxPerLine = 8;
-    final List<int> res = <int>[];
-    const threshold = 127; // set the greyscale -> b/w threshold here
-    for (int i = 0; i < bytes.length; i += pxPerLine) {
-      int newVal = 0;
-      for (int j = 0; j < pxPerLine; j++) {
-        newVal = _transformUint32Bool(
-          newVal,
-          pxPerLine - j,
-          bytes[i + j] > threshold,
-        );
-      }
-      res.add(newVal ~/ 2);
-    }
-    return res;
-  }
-
-  /// Replaces a single bit in a 32-bit unsigned integer.
-  static int _transformUint32Bool(int uint32, int shift, bool newValue) {
-    return ((0xFFFFFFFF ^ (0x1 << shift)) & uint32) |
-        ((newValue ? 1 : 0) << shift);
-  }
-
-  /// Extract slices of an image as equal-sized blobs of column-format data.
-  ///
-  /// [image] Image to extract from
-  /// [lineHeight] Printed line height in dots
-  static List<List<int>> _toColumnFormat(Image imgSrc, int lineHeight) {
-    final Image image = Image.from(imgSrc); // make a copy
-
-    // Determine new width: closest integer that is divisible by lineHeight
-    final int widthPx = (image.width + lineHeight) - (image.width % lineHeight);
-    final int heightPx = image.height;
-
-    // Create a black bottom layer
-    final biggerImage = copyResize(image, width: widthPx, height: heightPx);
-    fill(biggerImage, color: ColorRgb8(0, 0, 0));
-    // Insert source image into bigger one
-    compositeImage(biggerImage, image, dstX: 0, dstY: 0);
-
-    int left = 0;
-    final List<List<int>> blobs = [];
-
-    while (left < widthPx) {
-      final Image slice = copyCrop(
-        biggerImage,
-        x: left,
-        y: 0,
-        width: lineHeight,
-        height: heightPx,
-      );
-
-      final image = slice.convert(numChannels: 2); // grayscale + alpha
-      final Uint8List grayAlpha = image.getBytes(order: ChannelOrder.grayAlpha);
-
-      // Extract only grayscale channel (drop alpha)
-      final Uint8List bytes = Uint8List(image.width * image.height);
-      for (int i = 0, j = 0; i < grayAlpha.length; i += 2, j++) {
-        bytes[j] = grayAlpha[i]; // take only the first byte (grayscale)
-      }
-      blobs.add(bytes);
-      left += lineHeight;
-    }
-
-    return blobs;
-  }
-
-  void reset() {
-    _printerConnection.write(EscPosPrinterCommands.resetPrinter);
-  }
-
-  EscPosPrinterCommands setAlign(Uint8List align) {
-    _printerConnection.write(align);
-    return this;
-  }
-
+  bool _charsetInitialized = false;
+  List<int> _currentFont = Uint8List(0);
   List<int> _currentTextSize = Uint8List(0);
   List<int> _currentTextColor = Uint8List(0);
   List<int> _currentTextReverseColor = Uint8List(0);
@@ -269,437 +143,591 @@ class EscPosPrinterCommands {
   List<int> _currentTextUnderline = Uint8List(0);
   List<int> _currentTextDoubleStrike = Uint8List(0);
 
+  /// Active charset encoding.
+  EscPosCharsetEncoding get charsetEncoding => _charsetEncoding;
+
+  /// Legacy getter for [charsetEncoding].
+  EscPosCharsetEncoding get getCharsetEncoding => _charsetEncoding;
+
+  /// Decodes, resizes, and rasterizes PNG/JPEG [encodedImageBytes] off the UI
+  /// thread using [compute].
+  static Future<Uint8List> encodeImageBytesAsync(
+    Uint8List encodedImageBytes, {
+    required int maxWidthPx,
+    int? targetWidthPx,
+    bool useRaster = true,
+    bool dither = false,
+    int threshold = 127,
+  }) {
+    return compute(
+      _rasterizeInBackground,
+      _RasterizePayload(
+        encodedImageBytes: encodedImageBytes,
+        maxWidthPx: maxWidthPx,
+        targetWidthPx: targetWidthPx,
+        useRaster: useRaster,
+        dither: dither,
+        threshold: threshold,
+      ),
+    );
+  }
+
+  /// Renders a QR code for [data] into ESC/POS bitmap bytes (`GS v 0` by
+  /// default, or `ESC * 33` when [useRaster] is `false`).
+  static Uint8List convertQRCodeToBytes(
+    String data,
+    int size, {
+    bool useRaster = true,
+  }) {
+    if (data.isEmpty) {
+      throw const EscPosBarcodeException('QR code data cannot be empty.');
+    }
+
+    final int clampedSize = size.clamp(48, 384);
+    try {
+      final img.Image canvas = img.Image(
+        width: clampedSize,
+        height: clampedSize,
+      );
+      img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+      final int padding = math.max(4, (clampedSize * 0.04).round());
+      bc_img.drawBarcode(
+        canvas,
+        bc.Barcode.qrCode(
+          errorCorrectLevel: bc.BarcodeQRCorrectionLevel.medium,
+        ),
+        data,
+        x: padding,
+        y: padding,
+        width: clampedSize - (padding * 2),
+        height: clampedSize - (padding * 2),
+      );
+
+      if (useRaster) {
+        return imageToRasterBytes(canvas);
+      }
+      return Uint8List.fromList(imageToBytes(canvas));
+    } on Object catch (error) {
+      if (error is EscPosBarcodeException) rethrow;
+      throw EscPosBarcodeException(
+        'Unable to encode QR code: $error',
+        cause: error,
+      );
+    }
+  }
+
+  /// Encodes [imageSrc] using modern ESC/POS `GS v 0` (`0x1D 0x76 0x30`) raster
+  /// bit-image bands.
+  ///
+  /// Transparent pixels are composited against white paper so transparent PNG
+  /// logos never print with black backgrounds. Tall images are automatically
+  /// split into [maxBandHeight]-dot bands to avoid overflowing small BLE buffers.
+  static Uint8List imageToRasterBytes(
+    img.Image imageSrc, {
+    int mode = 0,
+    int threshold = 127,
+    bool dither = false,
+    int maxBandHeight = 256,
+  }) {
+    final int width = imageSrc.width;
+    final int height = imageSrc.height;
+    if (width <= 0 || height <= 0) {
+      return Uint8List(0);
+    }
+
+    final Float32List luma = _extractCompositedLuma(imageSrc);
+    if (dither) {
+      _applyFloydSteinbergDither(luma, width, height, threshold);
+    }
+
+    final int widthBytes = (width + 7) ~/ 8;
+    final BytesBuilder out = BytesBuilder(copy: false);
+
+    int startY = 0;
+    while (startY < height) {
+      final int bandHeight = math.min(maxBandHeight, height - startY);
+      out.add(<int>[
+        0x1D,
+        0x76,
+        0x30,
+        mode & 0x03,
+        widthBytes & 0xFF,
+        (widthBytes >> 8) & 0xFF,
+        bandHeight & 0xFF,
+        (bandHeight >> 8) & 0xFF,
+      ]);
+
+      final Uint8List bandData = Uint8List(widthBytes * bandHeight);
+      int byteOffset = 0;
+      for (int y = startY; y < startY + bandHeight; y++) {
+        final int rowOffset = y * width;
+        for (int xByte = 0; xByte < widthBytes; xByte++) {
+          int packed = 0;
+          final int baseX = xByte * 8;
+          for (int bit = 0; bit < 8; bit++) {
+            final int x = baseX + bit;
+            if (x < width && luma[rowOffset + x] <= threshold) {
+              packed |= 1 << (7 - bit);
+            }
+          }
+          bandData[byteOffset++] = packed;
+        }
+      }
+      out.add(bandData);
+      startY += bandHeight;
+    }
+
+    return out.toBytes();
+  }
+
+  /// Legacy ESC/POS `ESC * 33` 24-dot double-density column-slice encoder.
+  static List<int> imageToBytes(
+    img.Image imageSrc, {
+    int threshold = 127,
+  }) {
+    if (imageSrc.width <= 0 || imageSrc.height <= 0) {
+      return const <int>[];
+    }
+
+    // Flatten transparency onto white before rotating & slicing.
+    final img.Image flattened = _flattenOverWhite(imageSrc);
+    img.invert(flattened);
+    img.flip(flattened, direction: img.FlipDirection.horizontal);
+    final img.Image rotated = img.copyRotate(flattened, angle: 270);
+
+    const int lineHeight = 3; // 24 dots per pass
+    final List<Uint8List> blobs = _toColumnFormat(rotated, lineHeight * 8);
+
+    final int heightPx = rotated.height;
+    const int densityByte = 33;
+    final List<int> header = <int>[
+      0x1B,
+      0x2A,
+      densityByte,
+      ..._intLowHigh(heightPx, 2),
+    ];
+
+    final BytesBuilder out = BytesBuilder(copy: false)
+      ..add(resetLineSpacing)
+      ..add(lineSpacing16);
+
+    for (final Uint8List slice in blobs) {
+      out
+        ..add(header)
+        ..add(_packBitsIntoBytes(slice, threshold: threshold))
+        ..add(const <int>[lF]);
+    }
+    out.add(resetLineSpacing);
+
+    return out.toBytes();
+  }
+
+  static Float32List _extractCompositedLuma(img.Image source) {
+    final int width = source.width;
+    final int height = source.height;
+    final Float32List luma = Float32List(width * height);
+    int idx = 0;
+
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        final img.Pixel pixel = source.getPixel(x, y);
+        final double r = pixel.rNormalized * 255.0;
+        final double g = pixel.gNormalized * 255.0;
+        final double b = pixel.bNormalized * 255.0;
+        final double a = source.hasAlpha ? pixel.aNormalized.toDouble() : 1.0;
+        final double rawLuma = 0.299 * r + 0.587 * g + 0.114 * b;
+        luma[idx++] = (rawLuma * a) + (255.0 * (1.0 - a));
+      }
+    }
+    return luma;
+  }
+
+  static img.Image _flattenOverWhite(img.Image source) {
+    final img.Image out = img.Image(width: source.width, height: source.height);
+    for (int y = 0; y < source.height; y++) {
+      for (int x = 0; x < source.width; x++) {
+        final img.Pixel pixel = source.getPixel(x, y);
+        final double a = source.hasAlpha ? pixel.aNormalized.toDouble() : 1.0;
+        final int r = ((pixel.rNormalized * 255.0 * a) + 255.0 * (1.0 - a))
+            .round()
+            .clamp(0, 255);
+        final int g = ((pixel.gNormalized * 255.0 * a) + 255.0 * (1.0 - a))
+            .round()
+            .clamp(0, 255);
+        final int b = ((pixel.bNormalized * 255.0 * a) + 255.0 * (1.0 - a))
+            .round()
+            .clamp(0, 255);
+        out.setPixelRgb(x, y, r, g, b);
+      }
+    }
+    return out;
+  }
+
+  static void _applyFloydSteinbergDither(
+    Float32List luma,
+    int width,
+    int height,
+    int threshold,
+  ) {
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        final int i = y * width + x;
+        final double oldPixel = luma[i];
+        final double newPixel = oldPixel <= threshold ? 0.0 : 255.0;
+        luma[i] = newPixel;
+        final double error = oldPixel - newPixel;
+
+        if (x + 1 < width) {
+          luma[i + 1] += error * (7.0 / 16.0);
+        }
+        if (y + 1 < height) {
+          if (x > 0) {
+            luma[i + width - 1] += error * (3.0 / 16.0);
+          }
+          luma[i + width] += error * (5.0 / 16.0);
+          if (x + 1 < width) {
+            luma[i + width + 1] += error * (1.0 / 16.0);
+          }
+        }
+      }
+    }
+  }
+
+  /// Little-endian multi-byte encoder for `1..4` unsigned bytes.
+  static List<int> _intLowHigh(int value, int bytesNb) {
+    if (bytesNb < 1 || bytesNb > 4) {
+      throw ArgumentError.value(
+          bytesNb, 'bytesNb', 'Can only output 1-4 bytes');
+    }
+    final int maxInput = (1 << (bytesNb * 8)) - 1;
+    if (value < 0 || value > maxInput) {
+      throw RangeError.range(value, 0, maxInput, 'value');
+    }
+
+    final List<int> res = List<int>.filled(bytesNb, 0);
+    for (int i = 0; i < bytesNb; i++) {
+      res[i] = (value >> (i * 8)) & 0xFF;
+    }
+    return res;
+  }
+
+  static Uint8List _packBitsIntoBytes(
+    Uint8List bytes, {
+    int threshold = 127,
+  }) {
+    const int pxPerLine = 8;
+    final Uint8List res = Uint8List(bytes.length ~/ pxPerLine);
+    int outIdx = 0;
+    for (int i = 0; i < bytes.length; i += pxPerLine) {
+      int packed = 0;
+      for (int bit = 0; bit < pxPerLine; bit++) {
+        if (bytes[i + bit] > threshold) {
+          packed |= 1 << (7 - bit);
+        }
+      }
+      res[outIdx++] = packed;
+    }
+    return res;
+  }
+
+  static List<Uint8List> _toColumnFormat(img.Image imgSrc, int lineHeight) {
+    final int remainder = imgSrc.width % lineHeight;
+    final int widthPx =
+        remainder == 0 ? imgSrc.width : imgSrc.width + (lineHeight - remainder);
+    final int heightPx = imgSrc.height;
+
+    final img.Image biggerImage = img.Image(width: widthPx, height: heightPx);
+    img.fill(biggerImage, color: img.ColorRgb8(0, 0, 0));
+    img.compositeImage(biggerImage, imgSrc, dstX: 0, dstY: 0);
+
+    final List<Uint8List> blobs = <Uint8List>[];
+    for (int left = 0; left < widthPx; left += lineHeight) {
+      final img.Image slice = img.copyCrop(
+        biggerImage,
+        x: left,
+        y: 0,
+        width: lineHeight,
+        height: heightPx,
+      );
+      final Uint8List grayBytes = Uint8List(slice.width * slice.height);
+      int idx = 0;
+      for (int y = 0; y < slice.height; y++) {
+        for (int x = 0; x < slice.width; x++) {
+          final img.Pixel p = slice.getPixel(x, y);
+          grayBytes[idx++] =
+              ((0.299 * p.r + 0.587 * p.g + 0.114 * p.b)).round().clamp(0, 255);
+        }
+      }
+      blobs.add(grayBytes);
+    }
+    return blobs;
+  }
+
+  /// Sends `ESC @` to initialize the printer and resets cached style state.
+  void reset() {
+    _printerConnection.write(resetPrinter);
+    _charsetInitialized = false;
+    _currentFont = Uint8List(0);
+    _currentTextSize = Uint8List(0);
+    _currentTextColor = Uint8List(0);
+    _currentTextReverseColor = Uint8List(0);
+    _currentTextBold = Uint8List(0);
+    _currentTextUnderline = Uint8List(0);
+    _currentTextDoubleStrike = Uint8List(0);
+  }
+
+  /// Sets text justification (`ESC a n`).
+  EscPosPrinterCommands setAlign(List<int> align) {
+    _printerConnection.write(align);
+    return this;
+  }
+
+  /// Selects character font (`ESC M 0` Font A or `ESC M 1` Font B).
+  EscPosPrinterCommands setFont(List<int> font) {
+    if (!listEquals(_currentFont, font)) {
+      _printerConnection.write(font);
+      _currentFont = font;
+    }
+    return this;
+  }
+
+  /// Encodes and writes styled [text] to the command buffer.
   EscPosPrinterCommands printText(
-    String text,
+    String text, [
     List<int>? textSize,
     List<int>? textColor,
     List<int>? textReverseColor,
     List<int>? textBold,
     List<int>? textUnderline,
     List<int>? textDoubleStrike,
-  ) {
-    textSize ??= EscPosPrinterCommands.textSizeNormal;
-    textColor ??= EscPosPrinterCommands.textColorBlack;
-    textReverseColor ??= EscPosPrinterCommands.textColorReverseOff;
-    textBold ??= EscPosPrinterCommands.textWeightNormal;
-    textUnderline ??= EscPosPrinterCommands.textUnderlineOff;
-    textDoubleStrike ??= EscPosPrinterCommands.textDoubleStrikeOff;
+    List<int>? font,
+  ]) {
+    textSize ??= textSizeNormal;
+    textColor ??= textColorBlack;
+    textReverseColor ??= textColorReverseOff;
+    textBold ??= textWeightNormal;
+    textUnderline ??= textUnderlineOff;
+    textDoubleStrike ??= textDoubleStrikeOff;
+    font ??= fontA;
 
-    List<int> textBytes = utf8.encode(text);
-    _printerConnection.write(_charsetEncoding.getCommand);
+    if (!_charsetInitialized) {
+      if (_charsetEncoding.command.isNotEmpty) {
+        _printerConnection.write(_charsetEncoding.command);
+      }
+      _charsetInitialized = true;
+    }
+
+    setFont(font);
 
     if (!listEquals(_currentTextSize, textSize)) {
       _printerConnection.write(textSize);
       _currentTextSize = textSize;
     }
-
     if (!listEquals(_currentTextDoubleStrike, textDoubleStrike)) {
       _printerConnection.write(textDoubleStrike);
       _currentTextDoubleStrike = textDoubleStrike;
     }
-
     if (!listEquals(_currentTextUnderline, textUnderline)) {
       _printerConnection.write(textUnderline);
       _currentTextUnderline = textUnderline;
     }
-
     if (!listEquals(_currentTextBold, textBold)) {
       _printerConnection.write(textBold);
       _currentTextBold = textBold;
     }
-
     if (!listEquals(_currentTextColor, textColor)) {
       _printerConnection.write(textColor);
       _currentTextColor = textColor;
     }
-
     if (!listEquals(_currentTextReverseColor, textReverseColor)) {
       _printerConnection.write(textReverseColor);
       _currentTextReverseColor = textReverseColor;
     }
 
+    final Uint8List textBytes = _charsetEncoding.encode(text);
     _printerConnection.write(textBytes);
-
     return this;
   }
 
+  /// Writes pre-encoded bitmap command bytes to the buffer.
   EscPosPrinterCommands printImage(Uint8List image) {
     _printerConnection.write(image);
     return this;
   }
 
+  /// Sends native ESC/POS `GS ( k` QR code commands.
   EscPosPrinterCommands printQRCode(int qrCodeType, String text, int size) {
-    if (size < 1) {
-      size = 1;
-    } else if (size > 16) {
-      size = 16;
-    }
-
+    final int moduleSize = size.clamp(1, 16);
     try {
-      List<int> textBytes = utf8.encode(text);
+      final Uint8List textBytes = _charsetEncoding.encode(text);
+      final int commandLength = textBytes.length + 3;
+      final int pL = commandLength & 0xFF;
+      final int pH = (commandLength >> 8) & 0xFF;
 
-      int commandLength = textBytes.length + 3,
-          pL = commandLength % 256,
-          pH = commandLength ~/ 256;
+      _printerConnection.write(<int>[
+        0x1D,
+        0x28,
+        0x6B,
+        0x04,
+        0x00,
+        0x31,
+        0x41,
+        qrCodeType,
+        0x00,
+      ]);
+      _printerConnection.write(<int>[
+        0x1D,
+        0x28,
+        0x6B,
+        0x03,
+        0x00,
+        0x31,
+        0x43,
+        moduleSize,
+      ]);
+      _printerConnection.write(const <int>[
+        0x1D,
+        0x28,
+        0x6B,
+        0x03,
+        0x00,
+        0x31,
+        0x45,
+        0x31, // Error correction level M
+      ]);
 
-      _printerConnection
-          .write([0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, qrCodeType, 0x00]);
-      _printerConnection
-          .write([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, size]);
-      _printerConnection
-          .write([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x30]);
+      final Uint8List qrCodeCommand = Uint8List(textBytes.length + 8);
+      qrCodeCommand.setRange(0, 8, <int>[
+        0x1D,
+        0x28,
+        0x6B,
+        pL,
+        pH,
+        0x31,
+        0x50,
+        0x30,
+      ]);
+      qrCodeCommand.setRange(8, 8 + textBytes.length, textBytes);
 
-      Uint8List qrCodeCommand = Uint8List(textBytes.length + 8);
-      List<int> qrBytes = [0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30];
-      qrCodeCommand.setRange(0, 8, qrBytes, 0);
-
-      qrCodeCommand.setRange(8, 8 + textBytes.length, textBytes, 0);
-      setAlign(Uint8List.fromList(EscPosPrinterCommands.textAlignCenter));
+      setAlign(textAlignCenter);
       _printerConnection.write(qrCodeCommand);
-      _printerConnection
-          .write([0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30]);
-    } catch (e) {
-      throw EscPosEncodingException(e.toString());
+      _printerConnection.write(const <int>[
+        0x1D,
+        0x28,
+        0x6B,
+        0x03,
+        0x00,
+        0x31,
+        0x51,
+        0x30,
+      ]);
+    } on Object catch (error) {
+      if (error is EscPosEncodingException) rethrow;
+      throw EscPosEncodingException(error.toString(), cause: error);
     }
     return this;
   }
 
+  /// Sends native ESC/POS `GS k` 1D barcode commands.
   EscPosPrinterCommands printBarcode(Barcode? barcode) {
-    if (barcode == null) {
-      return this;
-    }
+    if (barcode == null) return this;
 
-    String code = barcode.getCode;
-    int barcodeLength = barcode.getCodeLength;
-    Uint8List barcodeCommand = Uint8List(barcodeLength + 4);
-    barcodeCommand.setRange(
-        0,
-        4,
-        Uint8List.fromList([0x1D, 0x6B, barcode.getBarcodeType, barcodeLength]),
-        0);
+    final String code = barcode.code;
+    final int barcodeLength = barcode.codeLength;
+    final Uint8List barcodeCommand = Uint8List(barcodeLength + 4);
+    barcodeCommand[0] = 0x1D;
+    barcodeCommand[1] = 0x6B;
+    barcodeCommand[2] = barcode.barcodeType;
+    barcodeCommand[3] = barcodeLength & 0xFF;
 
     for (int i = 0; i < barcodeLength; i++) {
-      barcodeCommand[i + 4] = code.codeUnitAt(i);
+      barcodeCommand[i + 4] = code.codeUnitAt(i) & 0xFF;
     }
 
-    _printerConnection.write([0x1D, 0x48, barcode.getTextPosition]);
-    _printerConnection.write([0x1D, 0x77, barcode.getColWidth]);
-    _printerConnection.write([0x1D, 0x68, barcode.getHeight]);
+    _printerConnection.write(<int>[0x1D, 0x48, barcode.textPosition]);
+    _printerConnection.write(<int>[0x1D, 0x77, barcode.colWidth]);
+    _printerConnection.write(<int>[0x1D, 0x68, barcode.height]);
     _printerConnection.write(barcodeCommand);
     return this;
   }
 
+  /// Prints all 256 code-page tables for printer diagnostics.
   void printAllCharsetsEncodingCharacters() {
-    for (int charsetId = 0; charsetId < 256; ++charsetId) {
+    for (int charsetId = 0; charsetId < 256; charsetId++) {
       printCharsetEncodingCharacters(charsetId);
     }
   }
 
+  /// Prints selected code-page tables for printer diagnostics.
   void printCharsetsEncodingCharactersWithId(List<int> charsetsId) {
-    for (int charsetId in charsetsId) {
+    for (final int charsetId in charsetsId) {
       printCharsetEncodingCharacters(charsetId);
     }
   }
 
+  /// Prints printable byte values `0x20..0xFF` for [charsetId].
   void printCharsetEncodingCharacters(int charsetId) {
-    _printerConnection.write([0x1B, 0x74, charsetId]);
-    _printerConnection.write(EscPosPrinterCommands.textSizeNormal);
-    _printerConnection.write(EscPosPrinterCommands.textColorBlack);
-    _printerConnection.write(EscPosPrinterCommands.textColorReverseOff);
-    _printerConnection.write(EscPosPrinterCommands.textWeightNormal);
-    _printerConnection.write(EscPosPrinterCommands.textUnderlineOff);
-    _printerConnection.write(EscPosPrinterCommands.textDoubleStrikeOff);
-    _printerConnection.write(utf8.encode(':::: Charset n°$charsetId : '));
-    _printerConnection.write([
-      0x00,
-      0x01,
-      0x02,
-      0x03,
-      0x04,
-      0x05,
-      0x06,
-      0x07,
-      0x08,
-      0x09,
-      0x0A,
-      0x0B,
-      0x0C,
-      0x0D,
-      0x0E,
-      0x0F,
-      0x10,
-      0x11,
-      0x12,
-      0x13,
-      0x14,
-      0x15,
-      0x16,
-      0x17,
-      0x18,
-      0x19,
-      0x1A,
-      0x1B,
-      0x1C,
-      0x1D,
-      0x1E,
-      0x1F,
-      0x20,
-      0x21,
-      0x22,
-      0x23,
-      0x24,
-      0x25,
-      0x26,
-      0x27,
-      0x28,
-      0x29,
-      0x2A,
-      0x2B,
-      0x2C,
-      0x2D,
-      0x2E,
-      0x2F,
-      0x30,
-      0x31,
-      0x32,
-      0x33,
-      0x34,
-      0x35,
-      0x36,
-      0x37,
-      0x38,
-      0x39,
-      0x3A,
-      0x3B,
-      0x3C,
-      0x3D,
-      0x3E,
-      0x3F,
-      0x40,
-      0x41,
-      0x42,
-      0x43,
-      0x44,
-      0x45,
-      0x46,
-      0x47,
-      0x48,
-      0x49,
-      0x4A,
-      0x4B,
-      0x4C,
-      0x4D,
-      0x4E,
-      0x4F,
-      0x50,
-      0x51,
-      0x52,
-      0x53,
-      0x54,
-      0x55,
-      0x56,
-      0x57,
-      0x58,
-      0x59,
-      0x5A,
-      0x5B,
-      0x5C,
-      0x5D,
-      0x5E,
-      0x5F,
-      0x60,
-      0x61,
-      0x62,
-      0x63,
-      0x64,
-      0x65,
-      0x66,
-      0x67,
-      0x68,
-      0x69,
-      0x6A,
-      0x6B,
-      0x6C,
-      0x6D,
-      0x6E,
-      0x6F,
-      0x70,
-      0x71,
-      0x72,
-      0x73,
-      0x74,
-      0x75,
-      0x76,
-      0x77,
-      0x78,
-      0x79,
-      0x7A,
-      0x7B,
-      0x7C,
-      0x7D,
-      0x7E,
-      0x7F,
-      0x80,
-      0x81,
-      0x82,
-      0x83,
-      0x84,
-      0x85,
-      0x86,
-      0x87,
-      0x88,
-      0x89,
-      0x8A,
-      0x8B,
-      0x8C,
-      0x8D,
-      0x8E,
-      0x8F,
-      0x90,
-      0x91,
-      0x92,
-      0x93,
-      0x94,
-      0x95,
-      0x96,
-      0x97,
-      0x98,
-      0x99,
-      0x9A,
-      0x9B,
-      0x9C,
-      0x9D,
-      0x9E,
-      0x9F,
-      0xA0,
-      0xA1,
-      0xA2,
-      0xA3,
-      0xA4,
-      0xA5,
-      0xA6,
-      0xA7,
-      0xA8,
-      0xA9,
-      0xAA,
-      0xAB,
-      0xAC,
-      0xAD,
-      0xAE,
-      0xAF,
-      0xB0,
-      0xB1,
-      0xB2,
-      0xB3,
-      0xB4,
-      0xB5,
-      0xB6,
-      0xB7,
-      0xB8,
-      0xB9,
-      0xBA,
-      0xBB,
-      0xBC,
-      0xBD,
-      0xBE,
-      0xBF,
-      0xC0,
-      0xC1,
-      0xC2,
-      0xC3,
-      0xC4,
-      0xC5,
-      0xC6,
-      0xC7,
-      0xC8,
-      0xC9,
-      0xCA,
-      0xCB,
-      0xCC,
-      0xCD,
-      0xCE,
-      0xCF,
-      0xD0,
-      0xD1,
-      0xD2,
-      0xD3,
-      0xD4,
-      0xD5,
-      0xD6,
-      0xD7,
-      0xD8,
-      0xD9,
-      0xDA,
-      0xDB,
-      0xDC,
-      0xDD,
-      0xDE,
-      0xDF,
-      0xE0,
-      0xE1,
-      0xE2,
-      0xE3,
-      0xE4,
-      0xE5,
-      0xE6,
-      0xE7,
-      0xE8,
-      0xE9,
-      0xEA,
-      0xEB,
-      0xEC,
-      0xED,
-      0xEE,
-      0xEF,
-      0xF0,
-      0xF1,
-      0xF2,
-      0xF3,
-      0xF4,
-      0xF5,
-      0xF6,
-      0xF7,
-      0xF8,
-      0xF9,
-      0xFA,
-      0xFB,
-      0xFC,
-      0xFD,
-      0xFE,
-      0xFF
-    ]);
-    _printerConnection.write(
-      [
-        EscPosPrinterCommands.lF,
-        EscPosPrinterCommands.lF,
-        EscPosPrinterCommands.lF,
-        EscPosPrinterCommands.lF
-      ],
-    );
+    _printerConnection
+      ..write(<int>[0x1B, 0x74, charsetId & 0xFF])
+      ..write(textSizeNormal)
+      ..write(textColorBlack)
+      ..write(textColorReverseOff)
+      ..write(textWeightNormal)
+      ..write(textUnderlineOff)
+      ..write(textDoubleStrikeOff)
+      ..write(_charsetEncoding.encode(':::: Charset #$charsetId : '))
+      ..write(List<int>.generate(224, (int index) => index + 0x20))
+      ..write(const <int>[lF, lF]);
+    _charsetInitialized = false;
   }
 
-  EscPosPrinterCommands? newLine() {
-    return newLineAlign(null);
-  }
+  /// Appends a line feed (`0x0A`).
+  EscPosPrinterCommands newLine() => newLineAlign(null);
 
-  EscPosPrinterCommands? newLineAlign(List<int>? align) {
-    _printerConnection.write(align ?? [EscPosPrinterCommands.lF]);
+  /// Appends a line feed and optionally sets alignment.
+  EscPosPrinterCommands newLineAlign(List<int>? align) {
+    _printerConnection.write(const <int>[lF]);
+    if (align != null) {
+      _printerConnection.write(align);
+    }
     return this;
   }
 
-  void feedPaper(int dots) {
-    if (dots > 0) {
-      _printerConnection.write([0x1B, 0x64, dots]);
+  /// Feeds paper by [dots] vertical motion units using `ESC J n` (`0x1B 0x4A`).
+  ///
+  /// Automatically chunks feeds exceeding 255 dots into multiple commands.
+  void feedDots(int dots) {
+    int remaining = dots;
+    while (remaining > 0) {
+      final int chunk = math.min(255, remaining);
+      _printerConnection.write(<int>[0x1B, 0x4A, chunk]);
+      remaining -= chunk;
     }
   }
 
-  void cutPaper() {
-    _printerConnection.write([0x1D, 0x56, 0x01]);
+  /// Feeds paper by [lines] character lines using `ESC d n` (`0x1B 0x64`).
+  ///
+  /// Automatically chunks feeds exceeding 255 lines into multiple commands.
+  void feedLines(int lines) {
+    int remaining = lines;
+    while (remaining > 0) {
+      final int chunk = math.min(255, remaining);
+      _printerConnection.write(<int>[0x1B, 0x64, chunk]);
+      remaining -= chunk;
+    }
   }
 
+  /// Feeds paper by [dots] vertical motion units (delegates to [feedDots]).
+  void feedPaper(int dots) => feedDots(dots);
+
+  /// Sends partial cut command (`GS V 1` / `0x1D 0x56 0x01`), or full cut when
+  /// [fullCut] is `true`.
+  void cutPaper({bool fullCut = false}) {
+    _printerConnection.write(<int>[0x1D, 0x56, fullCut ? 0x00 : 0x01]);
+  }
+
+  /// Sends cash drawer kick-out pulse (`ESC p 0 60 255`).
   void openCashBox() {
-    _printerConnection.write([0x1B, 0x70, 0x00, 0x3C, 0xFF]);
+    _printerConnection.write(const <int>[0x1B, 0x70, 0x00, 0x3C, 0xFF]);
   }
-
-  EscPosCharsetEncoding get getCharsetEncoding => _charsetEncoding;
 }

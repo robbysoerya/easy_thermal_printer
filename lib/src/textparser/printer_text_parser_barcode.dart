@@ -1,131 +1,127 @@
 import 'dart:collection';
-import 'dart:typed_data';
 
-import 'package:easy_thermal_printer/src/barcode/barcode.dart';
-import 'package:easy_thermal_printer/src/barcode/barcode_128.dart';
-import 'package:easy_thermal_printer/src/barcode/barcode_ean13.dart';
-import 'package:easy_thermal_printer/src/barcode/barcode_ean8.dart';
-import 'package:easy_thermal_printer/src/barcode/barcode_upca.dart';
-import 'package:easy_thermal_printer/src/barcode/barcode_upce.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer.dart';
-import 'package:easy_thermal_printer/src/esc_pos_printer_commands.dart';
-import 'package:easy_thermal_printer/src/exceptions/exception.dart';
-import 'package:easy_thermal_printer/src/textparser/textparser.dart';
+import '../barcode/barcodes.dart';
+import '../esc_pos_printer.dart';
+import '../esc_pos_printer_commands.dart';
+import '../exceptions/esc_pos_parser_exception.dart';
+import 'printer_text_parser.dart';
+import 'printer_text_parser_column.dart';
+import 'printer_text_parser_element.dart';
 
 class PrinterTextParserBarcode implements PrinterTextParserElement {
-  Barcode? _barcode;
-  int? _length;
-  List<int> _align = [];
-
   PrinterTextParserBarcode(
-      PrinterTextParserColumn printerTextParserColumn,
-      String textAlign,
-      HashMap<String, String> barcodeAttributes,
-      String code) {
-    EscPosPrinter printer =
+    PrinterTextParserColumn printerTextParserColumn,
+    String textAlign,
+    HashMap<String, String> barcodeAttributes,
+    String code,
+  ) {
+    final EscPosPrinter printer =
         printerTextParserColumn.getLine.getTextParser.getPrinter;
-    code = code.trim();
-    _align = EscPosPrinterCommands.textAlignLeft;
-    switch (textAlign) {
-      case PrinterTextParser.tagsAlignCenter:
-        _align = EscPosPrinterCommands.textAlignCenter;
-        break;
-      case PrinterTextParser.tagsAlignRight:
-        _align = EscPosPrinterCommands.textAlignRight;
-        break;
-    }
+    final String trimmedCode = code.trim();
 
-    _length = printer.getPrinterNbrCharactersPerLine;
+    _align = switch (textAlign) {
+      PrinterTextParser.tagsAlignCenter =>
+        EscPosPrinterCommands.textAlignCenter,
+      PrinterTextParser.tagsAlignRight => EscPosPrinterCommands.textAlignRight,
+      _ => EscPosPrinterCommands.textAlignLeft,
+    };
+
+    _length = printer.charactersPerLine;
+
     double height = 10.0;
-
     if (barcodeAttributes.containsKey(PrinterTextParser.attrBarcodeHeight)) {
-      String? barcodeAttribute =
+      final String? rawHeight =
           barcodeAttributes[PrinterTextParser.attrBarcodeHeight];
-
-      if (barcodeAttribute == null) {
+      if (rawHeight == null) {
         throw const EscPosParserException(
-            "Invalid barcode attribute: ${PrinterTextParser.attrBarcodeHeight}");
+          'Invalid barcode attribute: ${PrinterTextParser.attrBarcodeHeight}',
+        );
       }
-
       try {
-        height = double.parse(barcodeAttribute);
-      } on FormatException catch (_) {
-        throw const EscPosParserException(
-            "Invalid barcode ${PrinterTextParser.attrBarcodeHeight} value");
+        height = double.parse(rawHeight);
+      } on FormatException catch (error) {
+        throw EscPosParserException(
+          'Invalid barcode ${PrinterTextParser.attrBarcodeHeight} value',
+          cause: error,
+        );
       }
     }
 
     double width = 0.0;
     if (barcodeAttributes.containsKey(PrinterTextParser.attrBarcodeWidth)) {
-      String? barcodeAttribute =
+      final String? rawWidth =
           barcodeAttributes[PrinterTextParser.attrBarcodeWidth];
-
-      if (barcodeAttribute == null) {
+      if (rawWidth == null) {
         throw const EscPosParserException(
-            "Invalid barcode attribute: ${PrinterTextParser.attrBarcodeWidth}");
+          'Invalid barcode attribute: ${PrinterTextParser.attrBarcodeWidth}',
+        );
       }
-
       try {
-        width = double.parse(barcodeAttribute);
-      } on FormatException catch (_) {
-        throw const EscPosParserException(
-            "Invalid barcode ${PrinterTextParser.attrBarcodeWidth} value");
+        width = double.parse(rawWidth);
+      } on FormatException catch (error) {
+        throw EscPosParserException(
+          'Invalid barcode ${PrinterTextParser.attrBarcodeWidth} value',
+          cause: error,
+        );
       }
     }
 
     int textPosition = EscPosPrinterCommands.barcodeTextPositionBelow;
     if (barcodeAttributes
         .containsKey(PrinterTextParser.attrBarcodeTextPosition)) {
-      String? barcodeAttribute =
+      final String? rawPos =
           barcodeAttributes[PrinterTextParser.attrBarcodeTextPosition];
-
-      if (barcodeAttribute == null) {
+      if (rawPos == null) {
         throw const EscPosParserException(
-            "Invalid barcode attribute: ${PrinterTextParser.attrBarcodeTextPosition}");
+          'Invalid barcode attribute: ${PrinterTextParser.attrBarcodeTextPosition}',
+        );
       }
-
-      switch (barcodeAttribute) {
+      switch (rawPos) {
         case PrinterTextParser.attrBarcodeTextPositionNone:
           textPosition = EscPosPrinterCommands.barcodeTextPositionNone;
-          break;
         case PrinterTextParser.attrBarcodeTextPositionAbove:
           textPosition = EscPosPrinterCommands.barcodeTextPositionAbove;
-          break;
       }
     }
 
-    String? barcodeType = PrinterTextParser.attrBarcodeTypeEAN13;
-
+    String barcodeType = PrinterTextParser.attrBarcodeTypeEAN13;
     if (barcodeAttributes.containsKey(PrinterTextParser.attrBarcodeType)) {
-      barcodeType = barcodeAttributes[PrinterTextParser.attrBarcodeType];
-
-      if (barcodeType == null) {
+      final String? rawType =
+          barcodeAttributes[PrinterTextParser.attrBarcodeType];
+      if (rawType == null) {
         throw const EscPosParserException(
-            "Invalid barcode attribute : ${PrinterTextParser.attrBarcodeType}");
+          'Invalid barcode attribute: ${PrinterTextParser.attrBarcodeType}',
+        );
       }
+      barcodeType = rawType;
     }
 
     switch (barcodeType) {
       case PrinterTextParser.attrBarcodeTypeEAN8:
-        _barcode = BarcodeEAN8(printer, code, width, height, textPosition);
-        break;
+        _barcode =
+            BarcodeEAN8(printer, trimmedCode, width, height, textPosition);
       case PrinterTextParser.attrBarcodeTypeEAN13:
-        _barcode = BarcodeEAN13(printer, code, width, height, textPosition);
-        break;
+        _barcode =
+            BarcodeEAN13(printer, trimmedCode, width, height, textPosition);
       case PrinterTextParser.attrBarcodeTypeUPCA:
-        _barcode = BarcodeUPCA(printer, code, width, height, textPosition);
-        break;
+        _barcode =
+            BarcodeUPCA(printer, trimmedCode, width, height, textPosition);
       case PrinterTextParser.attrBarcodeTypeUPCE:
-        _barcode = BarcodeUPCE(printer, code, width, height, textPosition);
-        break;
+        _barcode =
+            BarcodeUPCE(printer, trimmedCode, width, height, textPosition);
       case PrinterTextParser.attrBarcodeType128:
-        _barcode = Barcode128(printer, code, width, height, textPosition);
-        break;
+        _barcode =
+            Barcode128(printer, trimmedCode, width, height, textPosition);
       default:
         throw const EscPosParserException(
-            "Invalid barcode attribute : ${PrinterTextParser.attrBarcodeType}");
+          'Invalid barcode attribute: ${PrinterTextParser.attrBarcodeType}',
+        );
     }
   }
+
+  Barcode? _barcode;
+  int? _length;
+  late final List<int> _align;
 
   @override
   int length() => _length ?? 0;
@@ -133,9 +129,10 @@ class PrinterTextParserBarcode implements PrinterTextParserElement {
   @override
   PrinterTextParserBarcode print(EscPosPrinterCommands printerSocket) {
     printerSocket
-        .setAlign(Uint8List.fromList(_align))
-        .printBarcode(_barcode)
-        .setAlign(Uint8List.fromList(EscPosPrinterCommands.textAlignLeft));
+      ..setAlign(_align)
+      ..printBarcode(_barcode)
+      ..newLine()
+      ..setAlign(EscPosPrinterCommands.textAlignLeft);
     return this;
   }
 }

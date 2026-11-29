@@ -1,7 +1,6 @@
-class EscPosEncodingException implements Exception {
-  final String errorMessage;
-  const EscPosEncodingException(this.errorMessage);
+import 'easy_thermal_printer_exception.dart';
 
-  @override
-  String toString() => 'EscPosEncodingException: $errorMessage';
+/// Thrown when text or command payload encoding fails.
+class EscPosEncodingException extends EasyThermalPrinterException {
+  const EscPosEncodingException(super.message, {super.cause});
 }

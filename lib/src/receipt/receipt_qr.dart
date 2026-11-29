@@ -1,14 +1,24 @@
-import 'package:easy_thermal_printer/src/easy_thermal_printer.dart';
+import 'collection_style.dart';
+import 'receipt_alignment.dart';
 
 class ReceiptQR {
-  ReceiptQR(
+  const ReceiptQR(
     this.data, {
-    this.size = 20,
+    this.size = 200,
+    this.alignment = ReceiptAlignment.center,
+    this.printerDpi = 203,
   });
 
   final String data;
   final int size;
+  final ReceiptAlignment alignment;
+  final int printerDpi;
 
-  int get mm => EasyThermalPrinter.instance.pxToMM(size);
-  String get content => "[C]<qrcode size='$mm'>$data</qrcode>\n";
+  ///Approximate QR width in millimeters at [printerDpi].
+  int get mm => ((size * 25.4) / printerDpi).round().clamp(10, 48);
+
+  String get content {
+    final String alignPrefix = CollectionStyle.fromAlignment(alignment);
+    return "$alignPrefix<qrcode size='$mm'>$data</qrcode>\n";
+  }
 }

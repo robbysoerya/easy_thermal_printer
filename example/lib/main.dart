@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:easy_thermal_printer/easy_thermal_printer.dart';
@@ -20,7 +20,7 @@ class EasyPrinterDemoApp extends StatelessWidget {
       title: 'Easy Thermal Printer Demo',
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: Colors.blue,
+        colorSchemeSeed: Colors.indigo,
       ),
       home: const PrinterHomePage(),
       debugShowCheckedModeBanner: false,
@@ -36,247 +36,404 @@ class PrinterHomePage extends StatefulWidget {
 }
 
 class _PrinterHomePageState extends State<PrinterHomePage> {
-  bool _isBusy = false;
-  List<FluetoothDevice> _devices = [];
-  List<FluetoothDevice> _connectedDevices = [];
-  final _printer = EasyThermalPrinter.instance;
+  final EasyThermalPrinter _printer = EasyThermalPrinter.instance;
 
+  bool _isBusy = false;
+  PaperSize _paperSize = PaperSize.mm58;
+  List<FluetoothDevice> _devices = const <FluetoothDevice>[];
+  List<FluetoothDevice> _connectedDevices = const <FluetoothDevice>[];
   String _htmlPreview = '';
+
+  StreamSubscription<FluetoothConnectionEvent>? _connectionSub;
 
   @override
   void initState() {
     super.initState();
-    _refreshPrinters();
-    _printer.setPaperSize(PaperSize.mm58);
+    _printer.setPaperSize(_paperSize);
+    _connectionSub = _printer.connectionEvents.listen((_) async {
+      final List<FluetoothDevice> connected =
+          await _printer.getConnectedDevices();
+      if (mounted) {
+        setState(() => _connectedDevices = connected);
+      }
+    });
+    unawaited(_initializeAndRefresh());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_connectionSub?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _initializeAndRefresh() async {
+    await _refreshPreview();
+    await _refreshPrinters();
+  }
+
+  void _showSnack(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red.shade700 : null,
+      ),
+    );
   }
 
   Future<void> _refreshPrinters() async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    final devices = await _printer.scan();
-    final connected = await _printer.getConnectedDevices();
-    setState(() {
-      _devices = devices;
-      _connectedDevices = connected;
-      _isBusy = false;
-    });
+    try {
+      final bool granted = await _printer.requestPermissions();
+      if (!granted) {
+        _showSnack('Bluetooth permission was denied.', isError: true);
+        return;
+      }
+      final List<FluetoothDevice> devices = await _printer.scan();
+      final List<FluetoothDevice> connected =
+          await _printer.getConnectedDevices();
+      if (mounted) {
+        setState(() {
+          _devices = devices;
+          _connectedDevices = connected;
+        });
+      }
+    } on Object catch (error) {
+      _showSnack('Scan failed: $error', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
   }
 
   Future<void> _connect(FluetoothDevice device) async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    await _printer.connect(device);
-    final connected = await _printer.getConnectedDevices();
-    setState(() {
-      _connectedDevices = connected;
-      _isBusy = false;
-    });
+    try {
+      final ConnectionStatus status = await _printer.connect(device);
+      final List<FluetoothDevice> connected =
+          await _printer.getConnectedDevices();
+      if (mounted) {
+        setState(() => _connectedDevices = connected);
+      }
+      if (status != ConnectionStatus.connected) {
+        _showSnack('Connection failed: ${status.name}', isError: true);
+      } else {
+        _showSnack('Connected to ${device.name}');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
   }
 
   Future<void> _disconnect(FluetoothDevice device) async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    await _printer.disconnect(device.id);
-    final connected = await _printer.getConnectedDevices();
-    setState(() {
-      _connectedDevices = connected;
-      _isBusy = false;
-    });
+    try {
+      await _printer.disconnect(device.id);
+      final List<FluetoothDevice> connected =
+          await _printer.getConnectedDevices();
+      if (mounted) {
+        setState(() => _connectedDevices = connected);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
   }
 
   bool _isConnected(FluetoothDevice device) =>
-      _connectedDevices.any((d) => d.id == device.id);
+      _connectedDevices.any((FluetoothDevice d) => d.id == device.id);
 
-  /// Build example receipt
   Future<ReceiptSectionText> _buildReceipt({bool useLogo = true}) async {
-    final logoBytes = await rootBundle.load('assets/image.png');
-    final receipt = ReceiptSectionText();
+    final ByteData logoData = await rootBundle.load('assets/image.png');
+    final Uint8List logoBytes = logoData.buffer.asUint8List(
+      logoData.offsetInBytes,
+      logoData.lengthInBytes,
+    );
+
+    final ReceiptSectionText receipt = ReceiptSectionText();
 
     if (useLogo) {
-      receipt.addImage(
-        base64.encode(Uint8List.view(logoBytes.buffer)),
-        width: 330,
-      );
-      receipt.addSpacer();
+      receipt
+        ..addImageBytes(logoBytes, width: 220)
+        ..addSpacer();
     }
 
-    receipt.addText('EASY STORE',
-        size: ReceiptTextSizeType.large, style: ReceiptTextStyleType.bold);
-    receipt.addText('Wisma 46, Jakarta, Indonesia',
-        size: ReceiptTextSizeType.small);
-    receipt.addSpacer();
+    receipt
+      ..addText(
+        'EASY STORE',
+        size: ReceiptTextSizeType.extraLarge,
+        style: ReceiptTextStyleType.bold,
+      )
+      ..addText(
+        'Wisma 46, Jakarta, Indonesia',
+        size: ReceiptTextSizeType.small,
+      )
+      ..addSpacer()
+      ..addLeftRightText('Order No', '#INV-123456')
+      ..addLeftRightText(
+        'Time',
+        DateFormat('HH:mm, dd/MM/yy').format(DateTime.now()),
+      )
+      ..addSpacer(useDashed: true)
+      ..addRow(const <ReceiptColumn>[
+        ReceiptColumn('Item', weight: 6, style: ReceiptTextStyleType.bold),
+        ReceiptColumn(
+          'Qty',
+          weight: 2,
+          alignment: ReceiptAlignment.center,
+          style: ReceiptTextStyleType.bold,
+        ),
+        ReceiptColumn(
+          'Subtotal',
+          weight: 4,
+          alignment: ReceiptAlignment.right,
+          style: ReceiptTextStyleType.bold,
+        ),
+      ])
+      ..addSpacer(useDashed: true);
 
-    receipt.addLeftRightText('Order No', '123456');
-    receipt.addLeftRightText(
-      'Time',
-      DateFormat('H:mm, dd/MM/yy').format(DateTime.now()),
-    );
-    receipt.addSpacer(useDashed: true);
-
+    final math.Random rng = math.Random(42);
     int total = 0;
-    for (int i = 0; i < 5; i++) {
-      final qty = math.Random().nextInt(5) + 1;
-      final price = 1000 + (i * 500);
-      receipt.addText('Item ${i + 1}', style: ReceiptTextStyleType.bold);
-      receipt.addLeftRightText('$qty × ${price.inIDR}', (qty * price).inIDR);
-      total += qty * price;
+    for (int i = 0; i < 4; i++) {
+      final int qty = rng.nextInt(4) + 1;
+      final int price = 15000 + (i * 5000);
+      final int lineTotal = qty * price;
+      total += lineTotal;
+
+      receipt.addRow(<ReceiptColumn>[
+        ReceiptColumn('Coffee Blend #${i + 1}', weight: 6),
+        ReceiptColumn(
+          '$qty×',
+          weight: 2,
+          alignment: ReceiptAlignment.center,
+        ),
+        ReceiptColumn(
+          lineTotal.inIDR,
+          weight: 4,
+          alignment: ReceiptAlignment.right,
+        ),
+      ]);
     }
 
-    receipt.addSpacer(useDashed: true);
-    receipt.addLeftRightText('Total', total.inIDR,
-        rightStyle: ReceiptTextStyleType.bold);
-    receipt.addLeftRightText('Payment', 'Cash');
-    receipt.addSpacer();
-    receipt.addText('Scan QR to pay:');
-    receipt.addQR('easythermalprinter', size: 300);
-    receipt.addText('Thank you for your purchase!');
+    receipt
+      ..addSpacer(useDashed: true)
+      ..addLeftRightText(
+        'Total',
+        total.inIDR,
+        leftStyle: ReceiptTextStyleType.bold,
+        rightStyle: ReceiptTextStyleType.bold,
+        rightSize: ReceiptTextSizeType.large,
+      )
+      ..addLeftRightText('Payment', 'QRIS / Cash')
+      ..addSpacer()
+      ..addBarcode('INV123456')
+      ..addSpacerPx(12)
+      ..addText('Scan QR to verify receipt:')
+      ..addQR('https://pub.dev/packages/easy_thermal_printer', size: 180)
+      ..addSpacer()
+      ..addText('Thank you for your purchase!');
+
     return receipt;
   }
 
-  Future<void> _showPreview(ReceiptSectionText receipt) async {
-    final html = _printer.convertToHtml(receipt.getContent());
-    setState(() => _htmlPreview = html);
+  Future<void> _refreshPreview() async {
+    final ReceiptSectionText receipt = await _buildReceipt();
+    final String html = _printer.previewReceiptHtml(receipt);
+    if (mounted) {
+      setState(() => _htmlPreview = html);
+    }
   }
 
   Future<void> _printNow(FluetoothDevice device) async {
-    final receipt = await _buildReceipt();
-    await _printer.printReceiptText(receipt, device.id, feedCount: 2);
+    setState(() => _isBusy = true);
+    try {
+      final ReceiptSectionText receipt = await _buildReceipt();
+      await _printer.printReceiptText(
+        receipt,
+        device.id,
+        feedCount: 3,
+        useCut: true,
+      );
+      _showSnack('Receipt printed on ${device.name}');
+    } on EasyThermalPrinterException catch (error) {
+      _showSnack(error.message, isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
+  }
+
+  Widget _buildPrinterPanel() {
+    if (_isBusy) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_devices.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.bluetooth_searching, size: 48, color: Colors.grey),
+            const SizedBox(height: 12),
+            const Text('No Bluetooth printers found'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _refreshPrinters,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Scan Printers'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemCount: _devices.length,
+      itemBuilder: (BuildContext context, int index) {
+        final FluetoothDevice device = _devices[index];
+        final bool isConnected = _isConnected(device);
+        return Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: Icon(
+              isConnected ? Icons.print : Icons.print_disabled_outlined,
+              color: isConnected ? Colors.green : Colors.grey,
+            ),
+            title: Text(device.name.isEmpty ? 'Unnamed Printer' : device.name),
+            subtitle: Text(device.id),
+            trailing: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                IconButton(
+                  icon: const Icon(Icons.print),
+                  tooltip: 'Print Receipt',
+                  onPressed: isConnected ? () => _printNow(device) : null,
+                ),
+                FilledButton.tonal(
+                  onPressed: isConnected
+                      ? () => _disconnect(device)
+                      : () => _connect(device),
+                  child: Text(isConnected ? 'Disconnect' : 'Connect'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPreviewPanel() {
+    return Column(
+      children: <Widget>[
+        Container(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons.receipt_long, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Live Receipt Preview',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              SegmentedButton<PaperSize>(
+                segments: const <ButtonSegment<PaperSize>>[
+                  ButtonSegment<PaperSize>(
+                    value: PaperSize.mm58,
+                    label: Text('58mm'),
+                  ),
+                  ButtonSegment<PaperSize>(
+                    value: PaperSize.mm80,
+                    label: Text('80mm'),
+                  ),
+                ],
+                selected: <PaperSize>{_paperSize},
+                onSelectionChanged: (Set<PaperSize> selection) {
+                  final PaperSize chosen = selection.first;
+                  setState(() => _paperSize = chosen);
+                  _printer.setPaperSize(chosen);
+                  unawaited(_refreshPreview());
+                },
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _htmlPreview.isEmpty
+              ? const Center(child: Text('Generating preview...'))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: Html(data: _htmlPreview),
+                ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Easy Thermal Printer'),
-        actions: [
+        title: const Text('Easy Thermal Printer v2.0'),
+        actions: <Widget>[
           IconButton(
+            tooltip: 'Refresh Preview',
+            onPressed: _refreshPreview,
+            icon: const Icon(Icons.visibility),
+          ),
+          IconButton(
+            tooltip: 'Scan Printers',
             onPressed: _isBusy ? null : _refreshPrinters,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: Row(
-        children: [
-          // Printer List Panel
-          Expanded(
-            flex: 1,
-            child: _isBusy
-                ? const Center(child: CircularProgressIndicator())
-                : _devices.isEmpty
-                    ? const Center(child: Text('No printers found'))
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(8),
-                        separatorBuilder: (_, __) => const Divider(height: 1),
-                        itemCount: _devices.length,
-                        itemBuilder: (context, index) {
-                          final device = _devices[index];
-                          final isConnected = _isConnected(device);
-                          return Card(
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                            child: ListTile(
-                              leading: Icon(
-                                isConnected
-                                    ? Icons.print
-                                    : Icons.print_disabled,
-                                color: isConnected ? Colors.green : Colors.grey,
-                              ),
-                              title: Text(device.name),
-                              subtitle: Text(device.id),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(Icons.visibility),
-                                    tooltip: 'Preview Receipt',
-                                    onPressed: () async {
-                                      final receipt = await _buildReceipt();
-                                      _showPreview(receipt);
-                                    },
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.print),
-                                    tooltip: 'Print Receipt',
-                                    onPressed: isConnected
-                                        ? () => _printNow(device)
-                                        : null,
-                                  ),
-                                  FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: isConnected
-                                          ? Colors.redAccent
-                                          : Colors.blueAccent,
-                                    ),
-                                    onPressed: isConnected
-                                        ? () => _disconnect(device)
-                                        : () => _connect(device),
-                                    child: Text(
-                                        isConnected ? 'Disconnect' : 'Connect'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-          ),
-
-          // HTML Preview Panel
-          Expanded(
-            flex: 1,
+      body: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          if (constraints.maxWidth >= 720) {
+            return Row(
+              children: <Widget>[
+                Expanded(child: _buildPrinterPanel()),
+                const VerticalDivider(width: 1),
+                Expanded(child: _buildPreviewPanel()),
+              ],
+            );
+          }
+          return DefaultTabController(
+            length: 2,
             child: Column(
-              children: [
-                Container(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  padding: const EdgeInsets.all(8),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.receipt_long),
-                      SizedBox(width: 8),
-                      Text('Receipt Preview',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16)),
+              children: <Widget>[
+                const TabBar(
+                  tabs: <Widget>[
+                    Tab(icon: Icon(Icons.bluetooth), text: 'Printers'),
+                    Tab(icon: Icon(Icons.receipt_long), text: 'HTML Preview'),
+                  ],
+                ),
+                Expanded(
+                  child: TabBarView(
+                    children: <Widget>[
+                      _buildPrinterPanel(),
+                      _buildPreviewPanel(),
                     ],
                   ),
                 ),
-                Expanded(
-                  child: _htmlPreview.isEmpty
-                      ? const Center(child: Text('No preview available'))
-                      : SingleChildScrollView(
-                          child: Html(
-                            data: _htmlPreview,
-                            style: {
-                              "body": Style(
-                                backgroundColor: Colors.white,
-                                margin: Margins.zero,
-                                padding: HtmlPaddings.zero,
-                                fontFamily: 'Courier New',
-                                fontSize: FontSize.medium,
-                              ),
-                              "img": Style(
-                                alignment: Alignment.center,
-                                margin: Margins.symmetric(vertical: 8),
-                              ),
-                              "hr": Style(
-                                border: const Border(
-                                  top: BorderSide(
-                                      color: Colors.black,
-                                      width: 1.5,
-                                      style: BorderStyle.solid),
-                                ),
-                              ),
-                              ".text-center":
-                                  Style(textAlign: TextAlign.center),
-                              ".text-left": Style(textAlign: TextAlign.left),
-                              ".text-right": Style(textAlign: TextAlign.right),
-                            },
-                          ),
-                        ),
-                ),
               ],
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

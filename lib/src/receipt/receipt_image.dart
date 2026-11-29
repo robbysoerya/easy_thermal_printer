@@ -1,30 +1,36 @@
-import 'package:easy_thermal_printer/src/easy_thermal_printer.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'collection_style.dart';
-import 'receipt.dart';
+import 'receipt_alignment.dart';
 
 class ReceiptImage {
-  ReceiptImage(
-    this.base64, {
+  const ReceiptImage(
+    this.base64Data, {
     this.alignment = ReceiptAlignment.center,
-    this.width = 120,
-    this.paperSize = PaperSize.mm58,
+    this.width = 200,
   });
 
-  final String base64;
+  final String base64Data;
   final int width;
   final ReceiptAlignment alignment;
-  final PaperSize paperSize;
 
-  String get content =>
-      "$_alignmentStyle<img>${EasyThermalPrinter.instance.base64toHexadecimal(base64, width)}</img>\n";
-
-  String get _alignmentStyle {
-    if (alignment == ReceiptAlignment.left) {
-      return CollectionStyle.textLeft;
-    } else if (alignment == ReceiptAlignment.right) {
-      return CollectionStyle.textRight;
+  /// Strips any `data:image/...;base64,` URI prefix.
+  static String normalizeBase64(String input) {
+    final String trimmed = input.trim();
+    final int commaIdx = trimmed.indexOf(',');
+    if (trimmed.startsWith('data:') && commaIdx != -1) {
+      return trimmed.substring(commaIdx + 1).replaceAll(RegExp(r'\s+'), '');
     }
-    return CollectionStyle.textCenter;
+    return trimmed.replaceAll(RegExp(r'\s+'), '');
+  }
+
+  /// Decodes [base64Data] into raw image bytes.
+  Uint8List toBytes() => base64.decode(normalizeBase64(base64Data));
+
+  String get content {
+    final String alignPrefix = CollectionStyle.fromAlignment(alignment);
+    final String normalized = normalizeBase64(base64Data);
+    return "$alignPrefix<img width='$width'>$normalized</img>\n";
   }
 }
